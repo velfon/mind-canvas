@@ -15,6 +15,9 @@ const BG_TOP = '#121b2e';
 const BG_BOTTOM = '#090f1b';
 const GRID = 'rgba(160, 180, 220, 0.07)';
 const AXIS_TEXT = 'rgba(170, 186, 220, 0.38)';
+/** 絵が完成してから文字を見せておく時間と、消していく時間(ミリ秒) */
+const LABEL_HOLD = 2000;
+const LABEL_FADE = 2500;
 const HAND = '"Klee One", "Hiragino Mincho ProN", serif';
 const SANS = '"Murecho", "Hiragino Sans", sans-serif';
 
@@ -285,7 +288,7 @@ export class Painter {
     const t4 = t3 - tl.d3; // 絵として定着
     this.setStage(t4 >= 0 ? 3 : t3 >= 0 ? 2 : t2 >= 0 ? 1 : 0);
     if (t4 >= tl.d4) {
-      this.finish();
+      this.finish(true);
       return false;
     }
 
@@ -403,7 +406,7 @@ export class Painter {
     return true;
   }
 
-  private background(gridAlpha: number) {
+  private background(gridAlpha: number, axisText = true) {
     const { ctx, W, H } = this;
     const g = ctx.createLinearGradient(0, 0, 0, H);
     g.addColorStop(0, BG_TOP);
@@ -427,6 +430,14 @@ export class Painter {
       ctx.lineTo(W, Math.round(y) + 0.5);
     }
     ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (axisText) this.axisText(gridAlpha);
+  }
+
+  // 座標軸の名前
+  private axisText(alpha: number) {
+    const { ctx, W, H } = this;
+    ctx.globalAlpha = alpha;
     ctx.fillStyle = AXIS_TEXT;
     ctx.font = `11px ${SANS}`;
     ctx.textBaseline = 'alphabetic';
@@ -445,6 +456,8 @@ export class Painter {
   private label(text: string, x: number, y: number, font: string, fill: string) {
     const ctx = this.ctx;
     ctx.font = font;
+    // 置き場所(labelPlacer)は文字の左端を返すので、左揃えで描く
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 4;
@@ -765,15 +778,18 @@ export class Painter {
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  /** 完成形を描く(アニメーションの最後、画面の大きさが変わったとき、動きを減らす設定のとき) */
-  private finish() {
+  /**
+   * 完成形を描く(アニメーションの最後、画面の大きさが変わったとき、動きを減らす設定のとき)。
+   * 完成した絵には文字を残さない。fade のときは、概念の名前と軸の名前をしばらく見せてから消していく
+   */
+  private finish(fade = false) {
     cancelAnimationFrame(this.raf);
     const r = this.reading!;
     this.setStage(4);
     this.prepareParticles();
     this.paintParticles(this.particles.length);
     const { full } = this.views();
-    this.background(0.4);
+    this.background(0.4, false);
     this.ctx.drawImage(this.art, 0, 0, this.W, this.H);
     const ctx = this.ctx;
     const n = r.points.length;
@@ -817,10 +833,33 @@ export class Painter {
       ctx.arc(u[i][0], u[i][1], 1.2 + p.shift * 1.8, 0, Math.PI * 2);
       ctx.fill();
     });
-    this.drawAnchorsStatic(full);
+    const labels = this.drawAnchorsStatic(full);
+    if (!fade) return;
+    // 文字のない絵を取っておき、その上に文字を重ねて少しずつ薄くする
+    const base = document.createElement('canvas');
+    base.width = this.canvas.width;
+    base.height = this.canvas.height;
+    base.getContext('2d')!.drawImage(this.canvas, 0, 0);
+    const start = performance.now();
+    const step = (now: number) => {
+      const a = 1 - ease(clamp01((now - start - LABEL_HOLD) / LABEL_FADE));
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(base, 0, 0);
+      ctx.restore();
+      if (a <= 0) return;
+      ctx.globalAlpha = a;
+      labels.forEach((draw) => draw());
+      ctx.globalAlpha = 1;
+      this.axisText(0.4 * a);
+      this.raf = requestAnimationFrame(step);
+    };
+    step(start);
   }
 
-  private drawAnchorsStatic(cam: View) {
+  /** 概念の光と点を描き、名前を描く処理を返す(名前は完成後に消すので、光とは分けておく) */
+  private drawAnchorsStatic(cam: View): (() => void)[] {
+    const labels: (() => void)[] = [];
     const r = this.reading!;
     const ctx = this.ctx;
     const lit = r.top.slice(0, r.lit);
@@ -846,7 +885,7 @@ export class Painter {
         const size = Math.round(15 - rank * 0.6);
         const font = `500 ${size}px ${SANS}`;
         const at = place(a.word, s[0], s[1], font, size, 16, true)!;
-        this.label(a.word, at[0], at[1], font, 'rgba(255, 246, 222, 0.95)');
+        labels.push(() => this.label(a.word, at[0], at[1], font, 'rgba(255, 246, 222, 0.95)'));
       } else {
         const strength = 0.35 + 0.65 * (a.dwell / maxDwell);
         this.glow(s, 8 + 12 * strength, a.color, 0.4 * strength);
@@ -857,9 +896,10 @@ export class Painter {
         const size = Math.round(11 + strength * 2);
         const font = `${size}px ${SANS}`;
         const at = place(a.word, s[0], s[1], font, size, 7, false);
-        if (at) this.label(a.word, at[0], at[1], font, 'rgba(214, 224, 246, 0.82)');
+        if (at) labels.push(() => this.label(a.word, at[0], at[1], font, 'rgba(214, 224, 246, 0.82)'));
       }
     }
+    return labels;
   }
 }
 
