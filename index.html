@@ -78,7 +78,10 @@
         </ol>
         <div class="frame" id="frame">
           <canvas id="canvas" role="img" aria-label="AIが文章を読み取る過程の絵"></canvas>
-          <button type="button" class="fullscreen" id="fullscreen" aria-pressed="false" hidden>全画面で見る</button>
+          <div class="frame-tools">
+            <button type="button" class="tool" id="save" hidden>画像で保存</button>
+            <button type="button" class="tool" id="fullscreen" aria-pressed="false" hidden>全画面で見る</button>
+          </div>
         </div>
         <p class="caption" id="caption" aria-live="polite"></p>
         <p class="drift" id="drift"></p>

@@ -27,6 +27,7 @@ const estimate = $('estimate');
 const guide = $('guide');
 const frame = $('frame');
 const full = $<HTMLButtonElement>('fullscreen');
+const save = $<HTMLButtonElement>('save');
 const models = $('models');
 const modelAction = $<HTMLButtonElement>('model-action');
 const modelNote = $('model-note');
@@ -43,6 +44,8 @@ let played = false;
 const painter = new Painter(canvas, (s) => showStage(s));
 
 function showStage(s: Stage) {
+  // 保存できるのは、絵が完成してから
+  save.hidden = s !== 4;
   stages.forEach((li, i) => {
     li.classList.toggle('done', i < s);
     li.classList.toggle('now', i === s);
@@ -229,10 +232,12 @@ function updateEstimate() {
     ...LIMIT_PRESETS.map((v) => {
       const tr = document.createElement('tr');
       if (v === limit) tr.className = 'current';
-      const cells = [`${v.toLocaleString()}`, `約${Math.round(v * 1.2).toLocaleString()}〜${Math.round(v * 1.6).toLocaleString()}字`, ...MODELS.map((mm) => (usable(mm.dtype) ? duration(timeFor(v, mm.dtype)) : '—'))];
+      const cells = [`${v.toLocaleString()}`, `約${Math.round(v * 1.2).toLocaleString()}〜|${Math.round(v * 1.6).toLocaleString()}字`, ...MODELS.map((mm) => (usable(mm.dtype) ? duration(timeFor(v, mm.dtype)) : '—'))];
       cells.forEach((c, i) => {
         const td = document.createElement('td');
-        td.textContent = c;
+        // 字数は「〜」の後ろでだけ折り返せるよう、前後を折り返さない塊にする
+        if (i === 1) td.append(...c.split('|').map((part) => Object.assign(document.createElement('span'), { textContent: part })));
+        else td.textContent = c;
         if (i >= 2 && MODELS[i - 2].dtype === dtype) td.className = 'mine';
         tr.append(td);
       });
@@ -418,6 +423,22 @@ for (const ex of EXAMPLES) {
   });
   examples.append(b);
 }
+
+// 完成した絵を PNG で保存する(文字のない完成形を、画面より細かく描き直して保存する)
+save.addEventListener('click', async () => {
+  save.disabled = true;
+  try {
+    const blob = await painter.snapshot();
+    if (!blob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `mind-canvas-${hash(lastText).toString(16)}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } finally {
+    save.disabled = false;
+  }
+});
 
 // 全画面: 絵の枠だけを画面いっぱいに広げる(大きさが変わると、同じ絵をその大きさで描き直す)
 if (document.fullscreenEnabled) {

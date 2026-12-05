@@ -42,9 +42,10 @@ interface Timeline {
 }
 
 function timeline(n: number): Timeline {
-  // 短い文章は全体で約2.4秒で読み終える。長い文章は少しずつ長く見せる(8192トークンで約12秒)
-  const read = Math.min(150, (2400 + n * 1.2) / n);
-  const stagger = Math.min(120, (2200 + n) / n);
+  // 短い文章は全体で約2.4秒で読み終える。長い文章は少しずつ長く見せるが、どんなに長くても
+  // 読む段階は12秒、意味の空間へ飛ぶ段階は9秒に収める(16k トークンで1分近く待たせないため)
+  const read = Math.min(150, Math.min(12000, 2400 + n * 1.2) / n);
+  const stagger = Math.min(120, Math.min(9000, 2200 + n) / n);
   const flight = 1100;
   return { read, d1: n * read + 500, stagger, flight, d2: n * stagger + flight + 300, d3: 3000, d4: 5000 };
 }
@@ -79,6 +80,8 @@ export class Painter {
   private glowing = new Set<number>();
   /** 粒子の多さ(1 が基準) */
   private density = 1;
+  /** 粒子をどの大きさの画面に合わせて作ったか(同じ大きさなら作り直さない) */
+  private particleSize = '';
   /** 最後に描いた待ち画面の内容(大きさが変わったら描き直す) */
   private idleArgs: [string | undefined, number | undefined] = [undefined, undefined];
 
@@ -106,6 +109,8 @@ export class Painter {
     }
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.actx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 大きさを変えると粒子を描いた絵も消えるので、描き直す
+    this.drawn = 0;
     if (!this.reading) return this.idle(...this.idleArgs);
     // 大きさが変わったら、進行中なら位置を測り直し、完成後なら完成形を描き直す
     this.layoutStrip();
@@ -169,6 +174,7 @@ export class Painter {
     this.named = new Set(byShift.slice(0, 60).map(([, i]) => i));
     this.glowing = new Set(byShift.slice(0, 300).map(([, i]) => i));
     this.particles = [];
+    this.particleSize = '';
     this.drawn = 0;
     this.stage = -1;
     this.actx.clearRect(0, 0, this.W, this.H);
@@ -591,6 +597,11 @@ export class Painter {
     const { full } = this.views();
     const rand = rng(this.seed);
     const pts = r.points.map((p) => this.toScreen(full, p.pos));
+    // 流れの道筋には、点が多ければ間引いたもの(最大約1500点)を使う。道筋の細部は流れにほとんど効かず、
+    // 間引かないと長い文章で粒子を作るのに数秒かかる
+    const stride = Math.max(1, Math.ceil(pts.length / 1500));
+    const keep = pts.map((_, i) => i).filter((i) => i % stride === 0 || i === pts.length - 1);
+    const flow = keep.map((i) => pts[i]);
     const main = r.top.slice(0, r.lit);
     const maxDwell = Math.max(1, ...r.anchors.map((a) => a.dwell));
     const attract = (j: number, w: number, reach: number) => ({ s: this.toScreen(full, r.anchors[j].pos), c: r.anchors[j].color, w, reach, dwell: r.anchors[j].dwell });
@@ -603,8 +614,9 @@ export class Painter {
     const fieldScale = 2.2 / unit;
 
     // 点が1つしか無いときも流れが作れるように、軌跡を最低2点にする
-    const path = pts.length > 1 ? pts : [pts[0], [pts[0][0] + 1, pts[0][1]] as XY];
+    const path = flow.length > 1 ? flow : [flow[0], [flow[0][0] + 1, flow[0][1]] as XY];
     const colors = r.points.map((p) => p.color);
+    const flowColors = keep.map((i) => colors[i]);
     const segment = (i: number, x: number, y: number) => {
       const [ax, ay] = path[i];
       const [bx, by] = path[i + 1];
@@ -744,13 +756,14 @@ export class Painter {
         y += (vy / vl) * unit * 0.004;
         pathXY.push([x, y]);
         if (lift === 0) {
-          const a = colors[near.i], b = colors[Math.min(near.i + 1, colors.length - 1)];
+          const a = flowColors[near.i], b = flowColors[Math.min(near.i + 1, flowColors.length - 1)];
           c = [lerp(a[0], b[0], near.t), lerp(a[1], b[1], near.t), lerp(a[2], b[2], near.t)];
         }
       }
       particles.push({ path: pathXY, color: c, lift });
     }
     this.particles = particles;
+    this.particleSize = `${this.W}x${this.H}`;
     this.actx.clearRect(0, 0, this.W, this.H);
     this.drawn = 0;
   }
@@ -778,6 +791,43 @@ export class Painter {
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  /** 絵が完成しているか(保存できるか) */
+  get finished(): boolean {
+    return !!this.reading && this.stage === 4;
+  }
+
+  /**
+   * 完成した絵(文字なし)を、画面に出しているものより細かい PNG にする。見た目は画面と同じで、
+   * 長い辺がおよそ 4096 ピクセルになるまで細かくする(大きすぎる Canvas は作れない端末があるので、それ以上にはしない)
+   */
+  snapshot(): Promise<Blob | null> {
+    if (!this.finished) return Promise.resolve(null);
+    const scale = Math.max(this.dpr, Math.min(4, 4096 / Math.max(this.W, this.H)));
+    const keep = { canvas: this.canvas, ctx: this.ctx, art: this.art, actx: this.actx };
+    const out = document.createElement('canvas');
+    const art = document.createElement('canvas');
+    for (const c of [out, art]) {
+      c.width = Math.round(this.W * scale);
+      c.height = Math.round(this.H * scale);
+    }
+    this.canvas = out;
+    this.ctx = out.getContext('2d')!;
+    this.art = art;
+    this.actx = art.getContext('2d')!;
+    this.ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    this.actx.setTransform(scale, 0, 0, scale, 0, 0);
+    this.drawn = 0;
+    try {
+      this.finish();
+    } finally {
+      Object.assign(this, keep);
+      // 画面の粒子の絵はそのまま残っている。文字が消えている途中でも、文字のない完成形に描き直す
+      this.drawn = this.particles.length;
+      this.finish();
+    }
+    return new Promise((resolve) => out.toBlob(resolve, 'image/png'));
+  }
+
   /**
    * 完成形を描く(アニメーションの最後、画面の大きさが変わったとき、動きを減らす設定のとき)。
    * 完成した絵には文字を残さない。fade のときは、概念の名前と軸の名前をしばらく見せてから消していく
@@ -786,7 +836,8 @@ export class Painter {
     cancelAnimationFrame(this.raf);
     const r = this.reading!;
     this.setStage(4);
-    this.prepareParticles();
+    // アニメーションの最後なら、もう作ってある粒子の残りを描き足すだけにする
+    if (!this.particles.length || this.particleSize !== `${this.W}x${this.H}`) this.prepareParticles();
     this.paintParticles(this.particles.length);
     const { full } = this.views();
     this.background(0.4, false);

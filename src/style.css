@@ -352,6 +352,17 @@ textarea:focus-visible {
   text-align: right;
   padding: 3px 14px 3px 0;
   border-bottom: 1px solid var(--rule);
+  /* 「1秒未満」「約1時間32分」などを途中で折り返さない(字数の列だけは「〜」の後ろで折り返せる) */
+  white-space: nowrap;
+}
+
+.guide td:nth-child(2) {
+  white-space: normal;
+}
+
+.guide td span {
+  display: inline-block;
+  white-space: nowrap;
 }
 
 .guide th {
@@ -590,10 +601,15 @@ canvas {
   max-height: 78vh;
 }
 
-.fullscreen {
+.frame-tools {
   position: absolute;
   right: 10px;
   bottom: 10px;
+  display: flex;
+  gap: 6px;
+}
+
+.tool {
   font: inherit;
   font-size: 12px;
   padding: 4px 10px;
@@ -604,7 +620,7 @@ canvas {
   cursor: pointer;
 }
 
-.fullscreen:hover {
+.tool:hover {
   border-color: rgba(214, 224, 246, 0.8);
 }
 
@@ -725,6 +741,13 @@ canvas {
   .stages {
     font-size: 11.5px;
   }
+  .guide {
+    font-size: 12px;
+  }
+  .guide th,
+  .guide td {
+    padding-right: 8px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -739,12 +762,12 @@ canvas {
 
 /* 全画面のボタンは絵の邪魔をしないよう、ポインタを乗せたときだけ出す(触る端末では常に出す) */
 @media (hover: hover) {
-  .fullscreen {
+  .frame-tools {
     opacity: 0;
     transition: opacity 0.2s;
   }
-  .frame:hover .fullscreen,
-  .fullscreen:focus-visible {
+  .frame:hover .frame-tools,
+  .frame-tools:focus-within {
     opacity: 1;
   }
 }
