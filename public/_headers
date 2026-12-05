@@ -1,10 +1,14 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
-# セキュリティヘッダ(shop-scout と同じ方針)。外部へはフォント・AIモデル(Hugging Face)・推論エンジン(jsDelivr)にだけ接続する
+# Worker は CSP をスクリプト自身のヘッダから受け取るので、キャッシュしても毎回再検証して最新のヘッダを使う
+/worker/*
+  Cache-Control: no-cache
+
+# セキュリティヘッダ(shop-scout と同じ方針)。外部へはフォント・AIモデル(Hugging Face)・推論エンジン(jsDelivr)・アクセス解析(Cloudflare Web Analytics)にだけ接続する
 /*
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://static.cloudflareinsights.com blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   # Hugging Face は Referer が *.workers.dev のモデル取得に 404 を返す(2026-12-05 に確認)ので、Referer を送らない

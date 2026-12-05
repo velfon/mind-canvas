@@ -162,8 +162,24 @@ textarea:focus-visible {
 }
 
 .create:disabled {
-  opacity: 0.55;
+  background: #9aa3b5;
+  color: rgba(255, 255, 255, 0.85);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* 準備中は、押せないことと、待っていることを両方見せる */
+.create.waiting {
   cursor: progress;
+  background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.16) 0 10px, transparent 10px 20px);
+  background-size: 28px 28px;
+  animation: waiting 1s linear infinite;
+}
+
+@keyframes waiting {
+  to {
+    background-position: 28px 0;
+  }
 }
 
 .status {
@@ -174,6 +190,25 @@ textarea:focus-visible {
 
 .status p {
   margin: 0;
+}
+
+/* モデルのダウンロード中は、目立つ帯で進み具合を見せる */
+.status.loading {
+  padding: 12px 14px;
+  border: 1px solid #b9c3ee;
+  border-radius: 8px;
+  background: #eef1fd;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.status.loading .bar {
+  height: 8px;
+  max-width: none;
+  margin-top: 10px;
+  border-radius: 4px;
+  background: #d5dbf3;
 }
 
 .bar {
@@ -191,6 +226,301 @@ textarea:focus-visible {
   width: 0;
   background: var(--machine);
   transition: width 0.2s linear;
+}
+
+.meter {
+  margin: 6px 0 0;
+  min-height: 1.6em;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* ---- 読む長さ ---- */
+
+.depth {
+  margin-top: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: rgba(241, 243, 246, 0.55);
+}
+
+.depth summary {
+  cursor: pointer;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.depth summary span {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.depth-body {
+  padding: 0 14px 14px;
+  font-size: 13.5px;
+}
+
+.depth-lede,
+.estimate,
+.note {
+  margin: 0 0 10px;
+  max-width: 52em;
+  color: var(--muted);
+}
+
+.estimate {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.note {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+
+.limit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 10px;
+}
+
+.limit-row label {
+  font-weight: 500;
+}
+
+.limit-row input {
+  width: 7em;
+  font: inherit;
+  font-size: 15px;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.unit {
+  color: var(--muted);
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preset {
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.preset:hover {
+  border-color: var(--ink);
+}
+
+.preset[aria-pressed='true'] {
+  background: var(--machine);
+  border-color: var(--machine);
+  color: #fff;
+}
+
+.guide {
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.guide caption {
+  text-align: left;
+  color: var(--muted);
+  font-size: 12px;
+  padding-bottom: 4px;
+}
+
+.guide th,
+.guide td {
+  text-align: right;
+  padding: 3px 14px 3px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.guide th {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.guide tr.current td {
+  color: var(--machine);
+  font-weight: 700;
+}
+
+.cancel {
+  margin-top: 8px;
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.cancel:hover {
+  border-color: var(--ink);
+}
+
+.depth-h {
+  margin: 16px 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.depth-h:first-child {
+  margin-top: 4px;
+}
+
+.models {
+  display: grid;
+  gap: 8px;
+  max-width: 52em;
+}
+
+.model {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.model:has(input:checked) {
+  border-color: var(--machine);
+  box-shadow: 0 0 0 1px var(--machine);
+}
+
+.model:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.model input {
+  margin-top: 5px;
+  accent-color: var(--machine);
+}
+
+.model-body {
+  display: grid;
+  gap: 2px;
+}
+
+.model-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+}
+
+.model-size {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.model-tag {
+  font-size: 11.5px;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: #e2e5ea;
+  color: var(--muted);
+}
+
+.model-tag[data-tag='使用中'] {
+  background: var(--machine);
+  color: #fff;
+}
+
+.model-tag[data-tag='ダウンロード済み'] {
+  background: #dfe9dc;
+  color: #2f5a2a;
+}
+
+.model-tag[data-tag='ダウンロード中'] {
+  background: #fff1cf;
+  color: #7a5600;
+}
+
+.model-note,
+.model-speed {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.model-speed {
+  color: var(--ink);
+}
+
+.model-action {
+  margin-top: 10px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--machine);
+  color: #fff;
+  cursor: pointer;
+}
+
+.model-action:disabled {
+  background: #9aa3b5;
+  cursor: not-allowed;
+}
+
+p.model-note {
+  margin: 6px 0 0;
+}
+
+.choose {
+  margin-top: 10px;
+  max-width: 52em;
+}
+
+.choose summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.choose ul {
+  margin: 6px 0 0;
+  padding-left: 1.3em;
+  color: var(--muted);
+}
+
+.choose li {
+  margin-top: 4px;
+}
+
+.choose strong {
+  color: var(--ink);
+}
+
+.guide td.mine {
+  color: var(--machine);
 }
 
 /* ---- AIの読み取り ---- */
@@ -260,6 +590,35 @@ canvas {
   max-height: 78vh;
 }
 
+.fullscreen {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border: 1px solid rgba(170, 186, 220, 0.35);
+  border-radius: 6px;
+  background: rgba(9, 15, 27, 0.6);
+  color: rgba(214, 224, 246, 0.85);
+  cursor: pointer;
+}
+
+.fullscreen:hover {
+  border-color: rgba(214, 224, 246, 0.8);
+}
+
+.frame:fullscreen {
+  border-radius: 0;
+}
+
+.frame:fullscreen canvas {
+  width: 100vw;
+  height: 100vh;
+  aspect-ratio: auto;
+  max-height: none;
+}
+
 .caption {
   margin: 18px 0 0;
   font-size: clamp(17px, 2.2vw, 20px);
@@ -277,6 +636,44 @@ canvas {
   margin: 4px 0 0;
   color: var(--muted);
   min-height: 1.75em;
+}
+
+.story {
+  margin: 28px 0 0;
+  max-width: 46em;
+}
+
+.story h2 {
+  margin: 0 0 8px;
+  font-family: var(--hand);
+  font-weight: 600;
+  font-size: 22px;
+}
+
+.story p {
+  margin: 0 0 12px;
+  line-height: 1.9;
+}
+
+.story strong {
+  font-family: var(--hand);
+  font-weight: 600;
+  color: var(--machine);
+}
+
+.story-more summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--machine);
+  margin-bottom: 10px;
+}
+
+.story-more[open] summary {
+  margin-bottom: 12px;
+}
+
+.drift strong {
+  font-weight: 500;
 }
 
 .how {
@@ -338,4 +735,16 @@ canvas {
 
 [hidden] {
   display: none !important;
+}
+
+/* 全画面のボタンは絵の邪魔をしないよう、ポインタを乗せたときだけ出す(触る端末では常に出す) */
+@media (hover: hover) {
+  .fullscreen {
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .frame:hover .fullscreen,
+  .fullscreen:focus-visible {
+    opacity: 1;
+  }
 }

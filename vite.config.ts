@@ -7,5 +7,13 @@ export default defineConfig({
     conditions: ['onnxruntime-web-use-extern-wasm', ...defaultClientConditions],
   },
   // Worker の中でもモジュールを import するので ES モジュールとして出力する
-  worker: { format: 'es' },
+  // Worker はページと別に CSP を受け取る(Worker スクリプト自身のレスポンスヘッダが効く)。
+  // /assets/* と同じ1年キャッシュにすると CSP を変えても古いヘッダのまま動き続けるので、
+  // 別ディレクトリ(/worker/)に出して _headers で毎回再検証させる
+  worker: {
+    format: 'es',
+    rolldownOptions: {
+      output: { entryFileNames: 'worker/[name]-[hash].js', chunkFileNames: 'worker/[name]-[hash].js' },
+    },
+  },
 });

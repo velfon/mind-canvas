@@ -17,8 +17,6 @@ const GRID = 'rgba(160, 180, 220, 0.07)';
 const AXIS_TEXT = 'rgba(170, 186, 220, 0.38)';
 const HAND = '"Klee One", "Hiragino Mincho ProN", serif';
 const SANS = '"Murecho", "Hiragino Sans", sans-serif';
-// 照らされた概念の数
-export const LIT = 3;
 
 const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
@@ -41,8 +39,9 @@ interface Timeline {
 }
 
 function timeline(n: number): Timeline {
-  const read = Math.min(150, 2400 / n);
-  const stagger = Math.min(120, 2200 / n);
+  // 短い文章は全体で約2.4秒で読み終える。長い文章は少しずつ長く見せる(8192トークンで約12秒)
+  const read = Math.min(150, (2400 + n * 1.2) / n);
+  const stagger = Math.min(120, (2200 + n) / n);
   const flight = 1100;
   return { read, d1: n * read + 500, stagger, flight, d2: n * stagger + flight + 300, d3: 3000, d4: 5000 };
 }
@@ -70,6 +69,15 @@ export class Painter {
   private stage: Stage | -1 = -1;
   private stripPos: XY[] = [];
   private stripFont = 20;
+  /** 帯に使える高さ。長い文章で帯がこれより下に伸びるときは、読む位置に合わせて上へ送る */
+  private stripMax = 0;
+  /** 点が多いときに、名前や発光を付ける点(理解が大きく動いたもの)だけを選んでおく */
+  private named = new Set<number>();
+  private glowing = new Set<number>();
+  /** 粒子の多さ(1 が基準) */
+  private density = 1;
+  /** 最後に描いた待ち画面の内容(大きさが変わったら描き直す) */
+  private idleArgs: [string | undefined, number | undefined] = [undefined, undefined];
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -95,7 +103,7 @@ export class Painter {
     }
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.actx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (!this.reading) return this.idle();
+    if (!this.reading) return this.idle(...this.idleArgs);
     // 大きさが変わったら、進行中なら位置を測り直し、完成後なら完成形を描き直す
     this.layoutStrip();
     if (this.stage === 4) this.finish();
@@ -105,19 +113,48 @@ export class Painter {
     }
   }
 
-  /** まだ何も描いていないときの画面 */
-  idle() {
+  /** まだ何も描いていないときの画面。message があれば準備の様子を、progress(0〜1)があれば進み具合の棒も出す */
+  idle(message?: string, progress?: number) {
     this.reading = null;
     cancelAnimationFrame(this.raf);
     this.background(1);
     const ctx = this.ctx;
-    ctx.fillStyle = 'rgba(200, 212, 240, 0.5)';
-    ctx.font = `15px ${SANS}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const lines = this.W < 480 ? ['ここに、AIが文章を読み', '理解していく過程が描かれます'] : ['ここに、AIが文章を読み、理解していく過程が描かれます'];
-    lines.forEach((l, i) => ctx.fillText(l, this.W / 2, this.H / 2 + (i - (lines.length - 1) / 2) * 24));
+    const cx = this.W / 2;
+    const cy = this.H / 2;
+    if (message) {
+      // 準備中: 大きな割合の数字と進み具合の棒で、ダウンロード中であることをはっきり見せる
+      const pct = progress === undefined ? '' : `${Math.floor(progress * 100)}%`;
+      if (pct) {
+        ctx.fillStyle = 'rgba(236, 240, 250, 0.92)';
+        ctx.font = `600 ${this.W < 480 ? 40 : 56}px ${SANS}`;
+        ctx.fillText(pct, cx, cy - 34);
+      }
+      const bw = Math.min(420, this.W * 0.7);
+      ctx.fillStyle = 'rgba(160, 180, 220, 0.18)';
+      ctx.fillRect(cx - bw / 2, cy + 8, bw, 6);
+      if (progress !== undefined) {
+        ctx.fillStyle = '#91a7ff';
+        ctx.fillRect(cx - bw / 2, cy + 8, bw * Math.min(1, Math.max(0, progress)), 6);
+      }
+      ctx.fillStyle = 'rgba(200, 212, 240, 0.75)';
+      ctx.font = `${this.W < 480 ? 12 : 14}px ${SANS}`;
+      // 長い説明は、最初の文(「。」まで)だけを絵の上に出す
+      const line = message.split('。')[0];
+      const words = this.W < 480 && line.length > 22 ? [line.slice(0, 22), line.slice(22)] : [line];
+      words.forEach((l, i) => ctx.fillText(l, cx, cy + 40 + i * 20));
+      ctx.fillStyle = 'rgba(200, 212, 240, 0.45)';
+      ctx.font = `${this.W < 480 ? 11 : 12}px ${SANS}`;
+      ctx.fillText('終わるまで「絵を創る」は押せません', cx, cy + 44 + words.length * 20);
+    } else {
+      ctx.fillStyle = 'rgba(200, 212, 240, 0.5)';
+      ctx.font = `15px ${SANS}`;
+      const lines = this.W < 480 ? ['ここに、AIが文章を読み', '理解していく過程が描かれます'] : ['ここに、AIが文章を読み、理解していく過程が描かれます'];
+      lines.forEach((l, i) => ctx.fillText(l, cx, cy + (i - (lines.length - 1) / 2) * 24));
+    }
     ctx.textAlign = 'left';
+    this.idleArgs = [message, progress];
   }
 
   play(reading: Reading, seed: number, instant: boolean) {
@@ -125,6 +162,9 @@ export class Painter {
     this.reading = reading;
     this.seed = seed;
     this.tl = timeline(reading.points.length);
+    const byShift = reading.points.map((p, i) => [p.shift, i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+    this.named = new Set(byShift.slice(0, 60).map(([, i]) => i));
+    this.glowing = new Set(byShift.slice(0, 300).map(([, i]) => i));
     this.particles = [];
     this.drawn = 0;
     this.stage = -1;
@@ -163,10 +203,10 @@ export class Painter {
   private views() {
     const r = this.reading!;
     const pad = Math.max(36, Math.min(this.W, this.H) * 0.09);
-    const full = this.fit([...r.points.map((p) => p.pos), ...r.anchors.map((a) => a.pos)], pad);
+    const full = this.fit([...r.points.map((p) => p.pos), ...r.points.map((p) => p.understand), ...r.anchors.map((a) => a.pos)], pad);
     // 「読む」の帯と重ならないよう、帯の高さだけ上を空ける
-    const stripBottom = this.stripPos.length ? this.stripPos[this.stripPos.length - 1][1] + this.stripFont : 0;
-    const traj = this.fit(r.points.map((p) => p.pos), pad * 1.6, stripBottom);
+    const stripBottom = this.stripPos.length ? Math.min(this.stripPos[this.stripPos.length - 1][1], this.stripMax) + this.stripFont : 0;
+    const traj = this.fit([...r.points.map((p) => p.pos), ...r.points.map((p) => p.understand)], pad * 1.6, stripBottom);
     // 寄りすぎると点の散らばりが誇張されるので、全体表示の3倍までに留める
     if (traj.scale > full.scale * 3) {
       traj.cy -= (stripBottom / 2) * (1 / traj.scale - 1 / (full.scale * 3));
@@ -196,23 +236,41 @@ export class Painter {
     const r = this.reading;
     if (!r) return;
     const ctx = this.ctx;
-    this.stripFont = this.W < 480 ? 17 : 21;
-    ctx.font = `${this.stripFont}px ${HAND}`;
     const pad = this.W < 480 ? 16 : 28;
-    const gap = this.stripFont * 0.18;
-    const lineH = this.stripFont * 1.7;
-    let x = pad;
-    let y = pad + this.stripFont;
-    this.stripPos = r.points.map((p) => {
-      const w = ctx.measureText(p.token).width;
-      if (x + w > this.W - pad && x > pad) {
-        x = pad;
-        y += lineH;
-      }
-      const pos: XY = [x, y];
-      x += w + gap;
-      return pos;
-    });
+    this.stripMax = this.H * 0.42;
+    // 長い文章は、帯が画面の上 4 割に収まるまで文字を小さくする(8px より小さくはしない)
+    ctx.font = `100px ${HAND}`;
+    const widths = r.points.map((p) => ctx.measureText(p.token).width / 100);
+    const layout = (font: number) => {
+      const gap = font * 0.18;
+      const lineH = font * 1.7;
+      let x = pad;
+      let y = pad + font;
+      return widths.map((w0) => {
+        const w = w0 * font;
+        if (x + w > this.W - pad && x > pad) {
+          x = pad;
+          y += lineH;
+        }
+        const pos: XY = [x, y];
+        x += w + gap;
+        return pos;
+      });
+    };
+    let font = this.W < 480 ? 17 : 21;
+    let pos = layout(font);
+    while (font > 8 && pos[pos.length - 1][1] > this.stripMax) {
+      font = Math.max(8, font * 0.88);
+      pos = layout(font);
+    }
+    this.stripFont = font;
+    this.stripPos = pos;
+  }
+
+  /** 帯を上へ送る量。読んでいる位置(i 番目)が、帯に使える高さに収まるようにする */
+  private stripShift(i: number): number {
+    const last = this.stripPos.length - 1;
+    return Math.max(0, this.stripPos[Math.min(Math.max(i, 0), last)][1] - this.stripMax);
   }
 
   // ---- 1フレーム ----
@@ -233,6 +291,8 @@ export class Painter {
 
     const cam = this.camera(t);
     const screen = r.points.map((p) => this.toScreen(cam, p.pos));
+    const shift = this.stripShift(t < tl.d1 ? Math.floor(t / tl.read) : n - 1);
+    const strip = (i: number): XY => [this.stripPos[i][0], this.stripPos[i][1] - shift];
     this.background(1 - 0.6 * ease(clamp01(t4 / tl.d4)));
 
     // 絵として定着: 粒子の流れを少しずつ描き足す
@@ -253,7 +313,7 @@ export class Painter {
     const arrived = (i: number) => clamp01((t2 - i * tl.stagger) / tl.flight);
     const cur: XY[] = screen.map((s, i) => {
       const a = ease(arrived(i));
-      const from = this.stripPos[i];
+      const from = strip(i);
       // 帯から空間へ、少し弧を描いて飛ぶ
       const mx = (from[0] + s[0]) / 2;
       const my = Math.min(from[1], s[1]) - 40;
@@ -266,8 +326,8 @@ export class Painter {
       for (let i = 1; i < n; i++) {
         if (arrived(i) <= 0) break;
         const c = r.points[i].color;
-        ctx.strokeStyle = rgb(c, 0.55 * lerp(1, 0.25, 1 - fadeLate));
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = rgb(c, 0.4 * lerp(1, 0.25, 1 - fadeLate));
+        ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(...cur[i - 1]);
         ctx.lineTo(...cur[i]);
@@ -278,17 +338,40 @@ export class Painter {
         if (a <= 0) continue;
         const p = r.points[i];
         const rad = (3 + p.shift * 7) * ease(a);
-        this.glow(cur[i], rad * 3.2, p.color, 0.35 * ease(a));
+        if (this.glowing.has(i)) this.glow(cur[i], rad * 3.2, p.color, 0.35 * ease(a) * Math.max(0.3, Math.min(1, Math.sqrt(64 / n))));
         ctx.fillStyle = rgb(p.color, 1, 0.25);
         ctx.beginPath();
         ctx.arc(cur[i][0], cur[i][1], Math.max(0.5, rad * 0.55), 0, Math.PI * 2);
         ctx.fill();
-        if (a >= 1 && fadeLate > 0) {
+        if (a >= 1 && fadeLate > 0 && this.named.has(i)) {
           ctx.fillStyle = `rgba(214, 224, 246, ${0.75 * fadeLate * (t3 >= 0 ? lerp(1, 0.45, clamp01(t3 / 1200)) : 1)})`;
           ctx.font = `12px ${SANS}`;
           ctx.textBaseline = 'middle';
           ctx.fillText(p.token, cur[i][0] + rad * 0.7 + 4, cur[i][1] - 1);
         }
+      }
+    }
+
+    // 理解の軌跡: 点が空間に着くたびに、先頭から読んだ文章全体の位置が少しずつ伸びていく(読むほど落ち着いていく)
+    if (t2 >= 0) {
+      const u = r.points.map((p) => this.toScreen(cam, p.understand));
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      let head = -1;
+      for (let i = 0; i < n; i++) {
+        if (arrived(i) < 0.6) break;
+        head = i;
+        if (i === 0) continue;
+        ctx.strokeStyle = rgb(r.points[i].uColor, 0.85 * lerp(0.5, 1, fadeLate), 0.35);
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(...u[i - 1]);
+        ctx.lineTo(...u[i]);
+        ctx.stroke();
+      }
+      if (head >= 0) {
+        this.glow(u[head], 18, r.points[head].uColor, 0.6 * fadeLate);
+        this.glow(u[head], 6, [1, 0.96, 0.84], 0.8 * fadeLate);
       }
     }
 
@@ -300,7 +383,8 @@ export class Painter {
       if (appear <= 0) break;
       const fly = t2 >= 0 ? arrived(i) : 0;
       if (fly >= 1) continue;
-      const [x, y] = fly > 0 ? cur[i] : this.stripPos[i];
+      const [x, y] = fly > 0 ? cur[i] : strip(i);
+      if (y < -this.stripFont || y > this.H + this.stripFont) continue;
       const alpha = appear * (1 - ease(fly));
       ctx.fillStyle = `rgba(236, 240, 250, ${alpha})`;
       ctx.save();
@@ -362,15 +446,42 @@ export class Painter {
     const ctx = this.ctx;
     ctx.font = font;
     ctx.textBaseline = 'middle';
-    // 右端からはみ出すときは点の左側に置く
-    const w = ctx.measureText(text).width;
-    if (x + w > this.W - 8) x -= w + 32;
     ctx.lineJoin = 'round';
     ctx.lineWidth = 4;
     ctx.strokeStyle = 'rgba(9, 15, 27, 0.75)';
     ctx.strokeText(text, x, y);
     ctx.fillStyle = fill;
     ctx.fillText(text, x, y);
+  }
+
+  /**
+   * 文字が重ならないように置き場所を決める。点の右・左・上・下の順に試し、どこも塞がっていれば
+   * force のときだけ右に重ねて置き、そうでなければ置かない(null)
+   */
+  private labelPlacer() {
+    const boxes: [number, number, number, number][] = [];
+    return (text: string, x: number, y: number, font: string, size: number, gap: number, force: boolean): XY | null => {
+      this.ctx.font = font;
+      const w = this.ctx.measureText(text).width;
+      const h = size * 1.15;
+      const tries: XY[] = [
+        [x + gap, y],
+        [x - gap - w, y],
+        [x - w / 2, y - gap - h / 2],
+        [x - w / 2, y + gap + h / 2],
+      ];
+      for (const [lx, ly] of tries) {
+        const box: [number, number, number, number] = [lx - 2, ly - h / 2, lx + w + 2, ly + h / 2];
+        if (box[0] < 4 || box[2] > this.W - 4 || box[1] < 4 || box[3] > this.H - 4) continue;
+        if (boxes.some((b) => b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3])) continue;
+        boxes.push(box);
+        return [lx, ly];
+      }
+      if (!force) return null;
+      const lx = Math.min(x + gap, this.W - w - 6);
+      boxes.push([lx - 2, y - h / 2, lx + w + 2, y + h / 2]);
+      return [lx, y];
+    };
   }
 
   private glow([x, y]: XY, radius: number, c: Vec3, alpha: number) {
@@ -389,51 +500,91 @@ export class Painter {
   private drawAnchors(cam: View, appear: number, light: number, settle: number) {
     const r = this.reading!;
     const ctx = this.ctx;
-    const lit = r.top.slice(0, LIT);
-    const sentence = this.toScreen(cam, r.points[r.points.length - 1].pos);
+    const lit = r.top.slice(0, r.lit);
+    const sentence = this.toScreen(cam, r.points[r.points.length - 1].understand);
+    const maxDwell = Math.max(1, ...r.anchors.map((a) => a.dwell));
+    const place = this.labelPlacer();
     ctx.textBaseline = 'middle';
-    r.anchors.forEach((a, j) => {
+    // 先に光る概念の名前を置き、残りの場所に思い浮かべた概念の名前を置く
+    const order = [...lit, ...r.imagined.filter((j) => !lit.includes(j)), ...r.anchors.map((_, j) => j).filter((j) => !lit.includes(j) && !r.imagined.includes(j))];
+    for (const j of order) {
+      const a = r.anchors[j];
       const s = this.toScreen(cam, a.pos);
       const rank = lit.indexOf(j);
-      const on = rank >= 0 ? ease(light) : 0;
+      const seen = r.imagined.indexOf(j);
       const base = ease(appear) * lerp(1, 0.35, settle);
-      if (rank >= 0 && on > 0) {
-        // 文章全体(軌跡の終点)から、近いと判断した概念へ線を引く
-        ctx.setLineDash([3, 5]);
-        ctx.strokeStyle = `rgba(255, 244, 214, ${0.45 * on * (1 - settle) * (1 - rank * 0.25)})`;
-        ctx.lineWidth = 1;
+      if (rank >= 0) {
+        const on = ease(light);
+        if (on > 0) {
+          // 文章全体(理解の軌跡の終点)から、近いと判断した概念へ線を引く
+          ctx.setLineDash([3, 5]);
+          ctx.strokeStyle = `rgba(255, 244, 214, ${0.45 * on * (1 - settle) * (1 - rank * 0.15)})`;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(...sentence);
+          ctx.lineTo(...s);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const pulse = 1 + 0.08 * Math.sin(performance.now() / 380 + j);
+          this.glow(s, (26 - rank * 4) * on * pulse, a.color, 0.55 * on);
+          this.glow(s, 10 * on, [1, 0.96, 0.84], 0.7 * on);
+        }
+        ctx.fillStyle = `rgba(255, 246, 222, ${Math.max(base * 0.5, on)})`;
         ctx.beginPath();
-        ctx.moveTo(...sentence);
-        ctx.lineTo(...s);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        const pulse = 1 + 0.08 * Math.sin(performance.now() / 380 + j);
-        this.glow(s, (26 - rank * 5) * on * pulse, a.color, 0.55 * on);
-        this.glow(s, 10 * on, [1, 0.96, 0.84], 0.7 * on);
-      }
-      ctx.fillStyle = rank >= 0 && on > 0 ? `rgba(255, 246, 222, ${Math.max(base * 0.5, on)})` : `rgba(170, 186, 220, ${0.5 * base})`;
-      ctx.beginPath();
-      ctx.arc(s[0], s[1], rank >= 0 ? lerp(2, 3.5, on) : 2, 0, Math.PI * 2);
-      ctx.fill();
-      if (rank >= 0 && on > 0) {
-        this.label(a.word, s[0] + lerp(7, 16, on), s[1], `500 ${Math.round(lerp(12, 16 - rank, on))}px ${SANS}`, `rgba(255, 246, 222, ${Math.max(base * 0.45, on * lerp(1, 0.85, settle))})`);
+        ctx.arc(s[0], s[1], lerp(2, 3.5, on), 0, Math.PI * 2);
+        ctx.fill();
+        const size = Math.round(lerp(12, 16 - rank * 0.6, on));
+        const font = `500 ${size}px ${SANS}`;
+        const at = place(a.word, s[0], s[1], font, size, lerp(7, 16, on), true)!;
+        this.label(a.word, at[0], at[1], font, `rgba(255, 246, 222, ${Math.max(base * 0.45, on * lerp(1, 0.85, settle))})`);
+      } else if (seen >= 0) {
+        // 読みながら思い浮かべた概念は、思い浮かべた順に少しずつ灯る。長く思い浮かべたものほど大きく光る
+        const on = ease(clamp01(light * 1.6 - (seen / Math.max(1, r.imagined.length)) * 0.6));
+        const strength = 0.35 + 0.65 * (a.dwell / maxDwell);
+        if (on > 0) this.glow(s, (8 + 12 * strength) * on, a.color, 0.45 * on * strength);
+        ctx.fillStyle = `rgba(226, 232, 250, ${Math.max(0.5 * base, 0.85 * on)})`;
+        ctx.beginPath();
+        ctx.arc(s[0], s[1], lerp(2, 2.6, on), 0, Math.PI * 2);
+        ctx.fill();
+        const size = Math.round(11 + strength * 2);
+        const font = `${size}px ${SANS}`;
+        const at = place(a.word, s[0], s[1], font, size, 7, false);
+        if (at) this.label(a.word, at[0], at[1], font, `rgba(214, 224, 246, ${Math.max(0.42 * base, 0.85 * on * lerp(1, 0.8, settle))})`);
       } else {
-        ctx.font = `12px ${SANS}`;
-        ctx.fillStyle = `rgba(170, 186, 220, ${0.42 * base})`;
-        ctx.fillText(a.word, s[0] + 7, s[1]);
+        ctx.fillStyle = `rgba(170, 186, 220, ${0.5 * base})`;
+        ctx.beginPath();
+        ctx.arc(s[0], s[1], 2, 0, Math.PI * 2);
+        ctx.fill();
+        // 思い浮かべなかった概念は、場所が空いていれば淡く名前を出す(定着していくと消す)
+        if (settle < 1) {
+          const font = `11px ${SANS}`;
+          const at = place(a.word, s[0], s[1], font, 11, 6, false);
+          if (at) {
+            ctx.font = font;
+            ctx.fillStyle = `rgba(170, 186, 220, ${0.36 * base * (1 - settle)})`;
+            ctx.fillText(a.word, at[0], at[1]);
+          }
+        }
       }
-    });
+    }
   }
 
   // ---- 絵として定着 ----
 
-  // 粒子の流れの場: 軌跡に沿って流れ、照らされた概念のまわりを巡り、ゆるやかな揺らぎが加わる
+  // 粒子の流れの場: いま読んでいる所の軌跡に沿って流れ、光った概念と思い浮かべた概念のまわりを巡り、ゆるやかな揺らぎが加わる。
+  // 長い文章ほど思い浮かべた概念が増え、軌跡も意味の空間を広く巡るので、流れの形が文章ごとに大きく変わる
   private prepareParticles() {
     const r = this.reading!;
     const { full } = this.views();
     const rand = rng(this.seed);
     const pts = r.points.map((p) => this.toScreen(full, p.pos));
-    const lit = r.top.slice(0, LIT).map((j) => ({ s: this.toScreen(full, r.anchors[j].pos), c: r.anchors[j].color, w: 1 - r.top.indexOf(j) * 0.25 }));
+    const main = r.top.slice(0, r.lit);
+    const maxDwell = Math.max(1, ...r.anchors.map((a) => a.dwell));
+    const attract = (j: number, w: number, reach: number) => ({ s: this.toScreen(full, r.anchors[j].pos), c: r.anchors[j].color, w, reach, dwell: r.anchors[j].dwell });
+    const lit = main.map((j, rank) => attract(j, 1 - rank * 0.1, 0.1));
+    const seen = r.imagined.filter((j) => !main.includes(j)).map((j) => attract(j, 0.3 + 0.5 * (r.anchors[j].dwell / maxDwell), 0.065));
+    const attractors = [...lit, ...seen];
+    const seenSum = seen.reduce((a, b) => a + b.dwell, 0);
     const unit = Math.min(this.W, this.H);
     const noise = valueNoise(this.seed ^ 0x9e3779b9);
     const fieldScale = 2.2 / unit;
@@ -441,7 +592,54 @@ export class Painter {
     // 点が1つしか無いときも流れが作れるように、軌跡を最低2点にする
     const path = pts.length > 1 ? pts : [pts[0], [pts[0][0] + 1, pts[0][1]] as XY];
     const colors = r.points.map((p) => p.color);
+    const segment = (i: number, x: number, y: number) => {
+      const [ax, ay] = path[i];
+      const [bx, by] = path[i + 1];
+      const dx = bx - ax, dy = by - ay;
+      const l2 = dx * dx + dy * dy || 1;
+      const t = clamp01(((x - ax) * dx + (y - ay) * dy) / l2);
+      const px = ax + dx * t - x, py = ay + dy * t - y;
+      return { d: px * px + py * py, i, t };
+    };
+    // 点が多いときは、線分を格子に振り分けておき、近くの升目だけを調べる。
+    // 遠くの線分は流れにほとんど効かないので(along が 0 に近づく)、近くに無ければ一番近い点として扱わない
+    const cell = unit * 0.06;
+    const grid = new Map<number, number[]>();
+    const key = (cx: number, cy: number) => cx * 73856093 + cy * 19349663;
+    if (path.length > 200) {
+      for (let i = 0; i < path.length - 1; i++) {
+        const [ax, ay] = path[i];
+        const [bx, by] = path[i + 1];
+        for (let cx = Math.floor(Math.min(ax, bx) / cell); cx <= Math.floor(Math.max(ax, bx) / cell); cx++)
+          for (let cy = Math.floor(Math.min(ay, by) / cell); cy <= Math.floor(Math.max(ay, by) / cell); cy++) {
+            const k = key(cx, cy);
+            const list = grid.get(k);
+            if (list) list.push(i);
+            else grid.set(k, [i]);
+          }
+      }
+    }
+    let lastNear = { d: Infinity, i: 0, t: 0 };
+    const nearestByGrid = (x: number, y: number) => {
+      const gx = Math.floor(x / cell), gy = Math.floor(y / cell);
+      let best = { d: Infinity, i: lastNear.i, t: lastNear.t };
+      for (let ring = 0; ring <= 4; ring++) {
+        for (let cx = gx - ring; cx <= gx + ring; cx++)
+          for (let cy = gy - ring; cy <= gy + ring; cy++) {
+            if (Math.max(Math.abs(cx - gx), Math.abs(cy - gy)) !== ring) continue;
+            for (const i of grid.get(key(cx, cy)) ?? []) {
+              const s = segment(i, x, y);
+              if (s.d < best.d || (s.d === best.d && i < best.i)) best = s;
+            }
+          }
+        // 見つかった升目の1つ外側までは調べる(升目の角の方が近いことがある)
+        if (best.d < Infinity && (ring + 1) * cell > Math.sqrt(best.d)) break;
+      }
+      if (best.d === Infinity) best.d = (5 * cell) ** 2;
+      return (lastNear = best);
+    };
     const nearestOnPath = (x: number, y: number) => {
+      if (path.length > 200) return nearestByGrid(x, y);
       let best = { d: Infinity, i: 0, t: 0 };
       for (let i = 0; i < path.length - 1; i++) {
         const [ax, ay] = path[i];
@@ -456,23 +654,46 @@ export class Painter {
       return best;
     };
 
-    const count = Math.round(lerp(700, 1600, clamp01((this.W * this.H) / (1200 * 800))));
+    // 長い文章ほど粒子を増やして、細かく込み入った絵にする(64トークン以下は従来どおり、最大5倍)
+    this.density = Math.min(5, Math.max(1, Math.sqrt(r.points.length / 64)));
+    const count = Math.round(lerp(700, 1600, clamp01((this.W * this.H) / (1200 * 800))) * this.density);
     const weights = r.points.map((p) => 0.3 + p.shift);
     const wsum = weights.reduce((a, b) => a + b, 0);
+    const cumulative: number[] = [];
+    weights.reduce((acc, w, i) => (cumulative[i] = acc + w), 0);
     const gauss = () => Math.sqrt(-2 * Math.log(rand() + 1e-9)) * Math.cos(2 * Math.PI * rand());
     const particles: Particle[] = [];
     for (let k = 0; k < count; k++) {
       let x: number, y: number, color: Vec3, lift = 0;
-      if (lit.length && rand() < 0.22) {
+      const roll = rand();
+      if (lit.length && roll < 0.18) {
         const a = lit[Math.floor(rand() * lit.length)];
         x = a.s[0] + gauss() * unit * 0.04;
         y = a.s[1] + gauss() * unit * 0.04;
         color = a.c;
         lift = 0.35;
+      } else if (seen.length && roll < 0.4) {
+        // 長く思い浮かべた概念ほど多くの粒子を出す
+        let pick = rand() * seenSum;
+        let a = seen[0];
+        for (const s of seen) if ((pick -= s.dwell) <= 0) {
+          a = s;
+          break;
+        }
+        x = a.s[0] + gauss() * unit * 0.03;
+        y = a.s[1] + gauss() * unit * 0.03;
+        color = a.c;
+        lift = 0.2;
       } else {
-        let pick = rand() * wsum;
-        let i = 0;
-        while (i < weights.length - 1 && (pick -= weights[i]) > 0) i++;
+        // 重みの累積和を二分探索して、理解が大きく動いた点ほど多くの粒子を出す
+        const pick = rand() * wsum;
+        let lo = 0, hi = weights.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (cumulative[mid] < pick) lo = mid + 1;
+          else hi = mid;
+        }
+        const i = lo;
         x = pts[i][0] + gauss() * unit * 0.05;
         y = pts[i][1] + gauss() * unit * 0.05;
         color = colors[i];
@@ -498,10 +719,10 @@ export class Painter {
         vx += Math.cos(ang) * 0.7;
         vy += Math.sin(ang) * 0.7;
         // 照らされた概念のまわりを巡る
-        for (const a of lit) {
+        for (const a of attractors) {
           const ox = x - a.s[0], oy = y - a.s[1];
           const od = Math.hypot(ox, oy) || 1;
-          const f = a.w * Math.exp(-od / (unit * 0.1));
+          const f = a.w * Math.exp(-od / (unit * a.reach));
           vx += (-oy / od) * f * 1.4 - (ox / od) * f * 0.25;
           vy += (ox / od) * f * 1.4 - (oy / od) * f * 0.25;
         }
@@ -528,7 +749,9 @@ export class Painter {
     ctx.lineJoin = 'round';
     for (; this.drawn < upto && this.drawn < this.particles.length; this.drawn++) {
       const p = this.particles[this.drawn];
-      ctx.strokeStyle = rgb(p.color, p.lift ? 0.07 : 0.085, p.lift);
+      // 粒子が多いときは1本ずつを淡くして、重なりで白く飛ばないようにする
+      const fade = 1 / Math.sqrt(this.density);
+      ctx.strokeStyle = rgb(p.color, (p.lift ? 0.07 : 0.085) * fade, p.lift);
       ctx.lineWidth = p.lift ? 1.1 : 1.4;
       ctx.beginPath();
       ctx.moveTo(...p.path[0]);
@@ -552,28 +775,46 @@ export class Painter {
     const { full } = this.views();
     this.background(0.4);
     this.ctx.drawImage(this.art, 0, 0, this.W, this.H);
-    // 思考の軌跡を、なめらかな発光する線として残す
-    const pts = r.points.map((p) => this.toScreen(full, p.pos));
     const ctx = this.ctx;
+    const n = r.points.length;
+    // 点が多いと発光が重なって白く飛ぶので、64 点を超えたら点の数の平方根に反比例して淡くする
+    const thin = Math.max(0.2, Math.min(1, Math.sqrt(64 / n)));
+    const smooth = (pts: XY[], i: number) => {
+      const p0 = pts[Math.max(i - 2, 0)], p1 = pts[i - 1], p2 = pts[i], p3 = pts[Math.min(i + 1, pts.length - 1)];
+      ctx.beginPath();
+      ctx.moveTo(...p1);
+      ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]);
+      ctx.stroke();
+    };
     ctx.globalCompositeOperation = 'lighter';
-    for (const [w, a] of [[6, 0.06], [2.5, 0.14], [1, 0.5]] as const) {
-      for (let i = 1; i < pts.length; i++) {
-        ctx.strokeStyle = rgb(r.points[i].color, a, 0.2);
+    ctx.lineCap = 'round';
+    // いま読んでいる所の軌跡: 意味の空間を巡った跡として細く残す
+    const local = r.points.map((p) => this.toScreen(full, p.pos));
+    for (let i = 1; i < n; i++) {
+      ctx.strokeStyle = rgb(r.points[i].color, 0.22 * thin, 0.1);
+      ctx.lineWidth = 1;
+      smooth(local, i);
+    }
+    r.points.forEach((p, i) => {
+      ctx.fillStyle = rgb(p.color, 0.6, 0.3);
+      ctx.fillRect(local[i][0] - 0.8, local[i][1] - 0.8, 1.6, 1.6);
+    });
+    // 理解の軌跡: なめらかな発光する線として残す
+    const u = r.points.map((p) => this.toScreen(full, p.understand));
+    for (const [w, a] of [[7, 0.07], [3, 0.16], [1.2, 0.6]] as const) {
+      for (let i = 1; i < n; i++) {
+        ctx.strokeStyle = rgb(r.points[i].uColor, a * Math.max(thin, 0.35), 0.25);
         ctx.lineWidth = w;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        const p0 = pts[Math.max(i - 2, 0)], p1 = pts[i - 1], p2 = pts[i], p3 = pts[Math.min(i + 1, pts.length - 1)];
-        ctx.moveTo(...p1);
-        ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]);
-        ctx.stroke();
+        smooth(u, i);
       }
     }
     ctx.globalCompositeOperation = 'source-over';
     r.points.forEach((p, i) => {
-      this.glow(pts[i], 4 + p.shift * 12, p.color, 0.45);
-      ctx.fillStyle = rgb(p.color, 0.95, 0.35);
+      if (!this.glowing.has(i)) return;
+      this.glow(u[i], 4 + p.shift * 12, p.uColor, 0.45 * thin);
+      ctx.fillStyle = rgb(p.uColor, 0.95, 0.35);
       ctx.beginPath();
-      ctx.arc(pts[i][0], pts[i][1], 1.2 + p.shift * 1.8, 0, Math.PI * 2);
+      ctx.arc(u[i][0], u[i][1], 1.2 + p.shift * 1.8, 0, Math.PI * 2);
       ctx.fill();
     });
     this.drawAnchorsStatic(full);
@@ -582,22 +823,43 @@ export class Painter {
   private drawAnchorsStatic(cam: View) {
     const r = this.reading!;
     const ctx = this.ctx;
-    const lit = r.top.slice(0, LIT);
+    const lit = r.top.slice(0, r.lit);
+    const maxDwell = Math.max(1, ...r.anchors.map((a) => a.dwell));
+    const place = this.labelPlacer();
     ctx.textBaseline = 'middle';
+    const order = [...lit, ...r.imagined.filter((j) => !lit.includes(j))];
     r.anchors.forEach((a, j) => {
+      if (order.includes(j)) return;
+      const s = this.toScreen(cam, a.pos);
+      ctx.fillStyle = 'rgba(170, 186, 220, 0.18)';
+      ctx.beginPath();
+      ctx.arc(s[0], s[1], 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    for (const j of order) {
+      const a = r.anchors[j];
       const s = this.toScreen(cam, a.pos);
       const rank = lit.indexOf(j);
-      if (rank < 0) {
-        ctx.fillStyle = 'rgba(170, 186, 220, 0.18)';
+      if (rank >= 0) {
+        this.glow(s, 26 - rank * 4, a.color, 0.5);
+        this.glow(s, 9, [1, 0.96, 0.84], 0.6);
+        const size = Math.round(15 - rank * 0.6);
+        const font = `500 ${size}px ${SANS}`;
+        const at = place(a.word, s[0], s[1], font, size, 16, true)!;
+        this.label(a.word, at[0], at[1], font, 'rgba(255, 246, 222, 0.95)');
+      } else {
+        const strength = 0.35 + 0.65 * (a.dwell / maxDwell);
+        this.glow(s, 8 + 12 * strength, a.color, 0.4 * strength);
+        ctx.fillStyle = 'rgba(226, 232, 250, 0.8)';
         ctx.beginPath();
-        ctx.arc(s[0], s[1], 1.5, 0, Math.PI * 2);
+        ctx.arc(s[0], s[1], 2.2, 0, Math.PI * 2);
         ctx.fill();
-        return;
+        const size = Math.round(11 + strength * 2);
+        const font = `${size}px ${SANS}`;
+        const at = place(a.word, s[0], s[1], font, size, 7, false);
+        if (at) this.label(a.word, at[0], at[1], font, 'rgba(214, 224, 246, 0.82)');
       }
-      this.glow(s, 26 - rank * 5, a.color, 0.5);
-      this.glow(s, 9, [1, 0.96, 0.84], 0.6);
-      this.label(a.word, s[0] + 16, s[1], `500 ${15 - rank}px ${SANS}`, 'rgba(255, 246, 222, 0.95)');
-    });
+    }
   }
 }
 

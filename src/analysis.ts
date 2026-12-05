@@ -5,12 +5,18 @@ export type Vec3 = [number, number, number];
 
 export interface Point {
   token: string;
+  /** いま読んでいる所(直近のトークン)の位置と色。場面が変わるたびに大きく動く */
   pos: [number, number];
   color: Vec3;
+  /** その時点までの理解(先頭から読んだ文章全体)の位置と色。読むほど落ち着いていく */
+  understand: [number, number];
+  uColor: Vec3;
   /** このトークンを読んだことで理解がどれだけ動いたか(0〜1、文章内で正規化) */
   shift: number;
-  /** この時点で最も近い概念の番号 */
+  /** いま読んでいる所に最も近い概念(このとき思い浮かべたもの) */
   nearest: number;
+  /** その時点までの理解に最も近い概念 */
+  uNearest: number;
 }
 
 export interface Anchor {
@@ -19,6 +25,17 @@ export interface Anchor {
   color: Vec3;
   /** 文章全体との近さ(概念語の平均を引いたコサイン類似度から、参照文との近さの半分を差し引いたもの) */
   score: number;
+  /** 読んでいる間に、この概念を最も近く思い浮かべていたトークンの数 */
+  dwell: number;
+  /** はじめて思い浮かべたトークンの番号(思い浮かべなかったら -1) */
+  first: number;
+}
+
+/** 同じ概念を思い浮かべながら読んだひと続きの区間 [start, end) */
+export interface Segment {
+  concept: number;
+  start: number;
+  end: number;
 }
 
 export interface Reading {
@@ -26,8 +43,14 @@ export interface Reading {
   anchors: Anchor[];
   /** 文章全体に近い概念の番号(近い順) */
   top: number[];
-  /** 読み進める間に、最も近い概念がどう移ったか(連続する重複を除いた順) */
+  /** top のうち、文章全体の理解として光らせる数(3〜5) */
+  lit: number;
+  /** 読みながら思い浮かべた概念(はじめて思い浮かべた順)。長い文章ほど多い */
+  imagined: number[];
+  /** 理解に最も近い概念がどう移ったか(連続する重複を除いた順) */
   drift: number[];
+  /** いま読んでいる所に最も近い概念の区間 */
+  segments: Segment[];
 }
 
 const dot = (a: Float32Array, b: Float32Array) => {
@@ -50,14 +73,55 @@ function centerer(anchors: Float32Array[]) {
   return (v: Float32Array) => normalize(v.map((x, k) => x - mu[k]));
 }
 
-// 主成分分析。次元(384)より点の数(100未満)が少ないので、グラム行列の固有ベクトルを冪乗法で求める。
-// 初期値を固定し、符号も決まった規則で揃えるので、同じ入力からは必ず同じ結果になる。
+// 主成分分析。点の数が次元(384)より少なければグラム行列(点×点)、多ければ共分散行列(次元×次元)の
+// 固有ベクトルを冪乗法で求める。どちらも同じ主成分になり、計算量の小さい方を使う。
+// 初期値を固定し、符号も決まった規則(各点の座標で絶対値が最大のものを正)で揃えるので、同じ入力からは必ず同じ結果になる。
 function pca(rows: Float32Array[], k: number): number[][] {
   const n = rows.length;
   const D = rows[0].length;
   const mean = new Float32Array(D);
   for (const r of rows) for (let j = 0; j < D; j++) mean[j] += r[j] / n;
   const X = rows.map((r) => r.map((x, j) => x - mean[j]));
+  return n > D ? pcaByCovariance(X, k) : pcaByGram(X, k);
+}
+
+function pcaByCovariance(X: Float32Array[], k: number): number[][] {
+  const D = X[0].length;
+  const C = Array.from({ length: D }, () => new Float64Array(D));
+  for (const x of X)
+    for (let a = 0; a < D; a++) {
+      const xa = x[a];
+      if (xa === 0) continue;
+      const row = C[a];
+      for (let b = a; b < D; b++) row[b] += xa * x[b];
+    }
+  for (let a = 0; a < D; a++) for (let b = 0; b < a; b++) C[a][b] = C[b][a];
+  const coords: number[][] = [];
+  const dirs: number[][] = [];
+  for (let c = 0; c < k; c++) {
+    let v = Array.from({ length: D }, (_, i) => 1 + Math.sin(i * 1.7 + c * 2.3));
+    for (let it = 0; it < 300; it++) {
+      const w = C.map((row) => row.reduce((s, g, j) => s + g * v[j], 0));
+      for (const u of dirs) {
+        const p = w.reduce((s, x, i) => s + x * u[i], 0);
+        for (let i = 0; i < D; i++) w[i] -= p * u[i];
+      }
+      const len = Math.sqrt(w.reduce((s, x) => s + x * x, 0)) || 1;
+      v = w.map((x) => x / len);
+    }
+    dirs.push(v);
+    // 各点の座標 = 主成分の方向への射影
+    let proj = X.map((x) => x.reduce((s, xi, i) => s + xi * v[i], 0));
+    let big = 0;
+    for (let i = 1; i < proj.length; i++) if (Math.abs(proj[i]) > Math.abs(proj[big])) big = i;
+    if (proj[big] < 0) proj = proj.map((x) => -x);
+    coords.push(proj);
+  }
+  return coords;
+}
+
+function pcaByGram(X: Float32Array[], k: number): number[][] {
+  const n = X.length;
   const G = X.map((a) => X.map((b) => dot(a, b)));
   const comps: number[][] = [];
   for (let c = 0; c < k; c++) {
@@ -90,29 +154,53 @@ function pca(rows: Float32Array[], k: number): number[][] {
 // 参照文との近さを差し引く強さ。1 だと字面どおりの概念(『海』『水』)に偏り、0 だと『過去』がどの文章でも上位に来る
 const HUB_PENALTY = 0.5;
 
-export function read(tokens: string[], prefixes: Float32Array[], anchorVecs: Float32Array[], refVecs: Float32Array[]): Reading {
+/**
+ * prefixes: 先頭から各時点までを読んだ埋め込み / locals: 各時点の直近のトークンだけの埋め込み
+ * whole: 文章全体の埋め込み(省略すると最後まで読んだ時点のもの)
+ */
+export function read(
+  tokens: string[],
+  prefixes: Float32Array[],
+  locals: Float32Array[],
+  anchorVecs: Float32Array[],
+  refVecs: Float32Array[],
+  whole?: Float32Array,
+): Reading {
+  const n = tokens.length;
   const center = centerer(anchorVecs);
-  const P = prefixes.map(center);
   const A = anchorVecs.map(center);
+  if (!n) return { points: [], anchors: [], top: [], lit: 0, imagined: [], drift: [], segments: [] };
+  const P = prefixes.map(center);
+  const Lc = locals.map(center);
   const R = refVecs.map(center);
-  const sentence = P[P.length - 1];
+  const sentence = whole ? center(whole) : P[n - 1];
   const hub = A.map((a) => R.reduce((s, r) => s + dot(r, a), 0) / (R.length || 1));
   const closeness = (v: Float32Array, j: number) => dot(v, A[j]) - HUB_PENALTY * hub[j];
 
   const scores = A.map((_, j) => closeness(sentence, j));
   const top = scores
     .map((s, i) => [s, i] as const)
-    .sort((a, b) => b[0] - a[0])
+    .sort((a, b) => b[0] - a[0] || a[1] - b[1])
     .map(([, i]) => i);
+  // 1位に十分近い(8割以上)概念は、4位・5位まで文章全体の理解として光らせる
+  let lit = 3;
+  while (lit < 5 && scores[top[lit]] > 0 && scores[top[lit]] >= scores[top[0]] * 0.8) lit++;
 
   const nearestOf = (v: Float32Array) => {
     let best = 0;
-    for (let i = 1; i < A.length; i++) if (closeness(v, i) > closeness(v, best)) best = i;
+    let bs = closeness(v, 0);
+    for (let i = 1; i < A.length; i++) {
+      const c = closeness(v, i);
+      if (c > bs) {
+        bs = c;
+        best = i;
+      }
+    }
     return best;
   };
 
-  // 2次元の位置は第1・第2主成分、色は第1〜第3主成分を RGB に対応させる
-  const [c1, c2, c3] = pca([...P, ...A], 3);
+  // 2次元の位置は第1・第2主成分、色は第1〜第3主成分を RGB に対応させる。理解・いま読んでいる所・概念を同じ空間に置く
+  const [c1, c2, c3] = pca([...P, ...Lc, ...A], 3);
   const range = (c: number[]) => {
     let lo = Infinity;
     let hi = -Infinity;
@@ -134,20 +222,49 @@ export function read(tokens: string[], prefixes: Float32Array[], anchorVecs: Flo
 
   const points: Point[] = P.map((p, i) => ({
     token: tokens[i],
-    pos: [c1[i], c2[i]],
-    color: colorAt(i),
+    pos: [c1[n + i], c2[n + i]],
+    color: colorAt(n + i),
+    understand: [c1[i], c2[i]],
+    uColor: colorAt(i),
     shift: shifts[i] / maxShift,
-    nearest: nearestOf(p),
+    nearest: nearestOf(Lc[i]),
+    uNearest: nearestOf(p),
   }));
+
+  const dwell = new Array<number>(A.length).fill(0);
+  const first = new Array<number>(A.length).fill(-1);
+  points.forEach((p, i) => {
+    dwell[p.nearest]++;
+    if (first[p.nearest] < 0) first[p.nearest] = i;
+  });
   const anchors: Anchor[] = A.map((_, j) => {
-    const i = P.length + j;
-    return { word: CONCEPTS[j], pos: [c1[i], c2[i]], color: colorAt(i), score: scores[j] };
+    const i = 2 * n + j;
+    return { word: CONCEPTS[j], pos: [c1[i], c2[i]], color: colorAt(i), score: scores[j], dwell: dwell[j], first: first[j] };
   });
 
-  const drift: number[] = [];
-  for (const p of points) if (drift[drift.length - 1] !== p.nearest) drift.push(p.nearest);
+  // 思い浮かべた概念: 長い文章ほど多く挙げる(18 トークンで約 8、128 で約 16、1000 以上で 28)。
+  // ほんの一瞬しか思い浮かべなかったものは除く
+  const cap = Math.round(Math.min(28, Math.max(4, 3 + Math.sqrt(n) * 1.2)));
+  const minDwell = Math.max(1, Math.round(n * 0.01));
+  const imagined = dwell
+    .map((d, j) => [d, j] as const)
+    .filter(([d]) => d >= minDwell)
+    .sort((a, b) => b[0] - a[0] || first[a[1]] - first[b[1]])
+    .slice(0, cap)
+    .map(([, j]) => j)
+    .sort((a, b) => first[a] - first[b]);
 
-  return { points, anchors, top, drift };
+  const drift: number[] = [];
+  for (const p of points) if (drift[drift.length - 1] !== p.uNearest) drift.push(p.uNearest);
+
+  const segments: Segment[] = [];
+  points.forEach((p, i) => {
+    const last = segments[segments.length - 1];
+    if (last && last.concept === p.nearest) last.end = i + 1;
+    else segments.push({ concept: p.nearest, start: i, end: i + 1 });
+  });
+
+  return { points, anchors, top, lit, imagined, drift, segments };
 }
 
 /** 文字列から決まる 32bit の種(FNV-1a) */

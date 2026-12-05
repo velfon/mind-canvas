@@ -20,16 +20,52 @@
     <main>
       <section class="write" aria-label="文章を書く">
         <label class="label" for="text">あなたの文章</label>
-        <textarea id="text" rows="3" maxlength="200" placeholder="思い浮かんだことを、ひとこと書いてください"></textarea>
+        <textarea id="text" rows="3" placeholder="思い浮かんだことを、ひとこと書いてください" aria-describedby="meter"></textarea>
+        <p class="meter" id="meter" aria-live="polite"></p>
         <div class="row">
           <div class="examples" id="examples">
             <span class="examples-label">例文で試す</span>
           </div>
           <button type="button" class="create" id="create">絵を創る</button>
         </div>
+        <details class="depth">
+          <summary>AIモデルと読む長さ: <span id="limit-summary"></span></summary>
+          <div class="depth-body">
+            <h3 class="depth-h">AIモデル</h3>
+            <p class="depth-lede">最初は軽い q8 を読み込みます。あとから fp16・fp32 を追加でダウンロードして切り替えられます(一度ダウンロードしたモデルはブラウザに残り、次からはすぐ使えます)。同じ文章でも、モデルが違えば意味の捉え方が少し変わり、絵も変わります。</p>
+            <div class="models" id="models" role="radiogroup" aria-label="AIモデル"></div>
+            <button type="button" class="model-action" id="model-action" hidden></button>
+            <p class="model-note" id="model-note"></p>
+            <details class="choose">
+              <summary>どれを選べばいい?</summary>
+              <ul>
+                <li><strong>まず試すなら q8</strong>。1〜2文の短い文章なら数秒〜十数秒で描けます。</li>
+                <li><strong>長い文章で、細かく込み入った絵を描きたいなら fp16 か fp32</strong>。WebGPU が使える端末(最近の Chrome・Edge など)では q8 の約10倍速く、512 トークンの文章も30秒ほどで読めます。ダウンロードが小さいのは fp16、少しでも速く精確なのは fp32 です。</li>
+                <li><strong>WebGPU が無い端末</strong>では、どのモデルもほぼ同じ速さです。精確さを取るなら fp32、ダウンロードを小さくするなら q8 を選んでください。</li>
+                <li>読む長さ(上限)を大きくするほど、思い浮かべる概念が増え、点と粒子が画面いっぱいに広がります。下の表で、モデルごとの読む時間を見比べてから決めてください。</li>
+              </ul>
+            </details>
+            <h3 class="depth-h">読む長さ</h3>
+            <p class="depth-lede">上限を大きくすると、長い文章の最後まで読み、思い浮かべる概念が増えて、点と粒子の多い、細かく込み入った絵になります。そのぶん読む時間は長くなります。512 トークンまではおよそ2乗の勢いで、そこから先はほぼ比例して増えます。時間がかかっても描きたいときは、大きくしてください。読んでいる途中でも中止できます。</p>
+            <div class="limit-row">
+              <label for="limit">上限</label>
+              <input type="number" id="limit" step="1" inputmode="numeric" />
+              <span class="unit">トークン</span>
+              <div class="presets" id="presets" aria-label="よく使う上限"></div>
+            </div>
+            <p class="estimate" id="estimate"></p>
+            <table class="guide">
+              <caption>上限ごとの目安(日本語の字数と、上限いっぱいの文章を各モデルで読む時間)</caption>
+              <thead><tr><th scope="col">トークン</th><th scope="col">日本語の字数</th><th scope="col">q8</th><th scope="col">fp16</th><th scope="col">fp32</th></tr></thead>
+              <tbody id="guide"></tbody>
+            </table>
+            <p class="note">読む時間は端末によって数倍以上違います。最初は Apple M1 の Chrome で測った速さで見積もり、一度読むとこの端末で測った速さに置き換えます。モデルが一度に読めるのは 512 トークンまでなので、それより長い文章は直近の約 500 トークンを視野にして読み進め、絵の解釈は文章全体から決めます。</p>
+          </div>
+        </details>
         <div class="status" id="status-box" hidden>
           <p id="status" aria-live="polite"></p>
           <div class="bar" id="bar" hidden><span id="bar-fill"></span></div>
+          <button type="button" class="cancel" id="cancel" hidden>中止</button>
         </div>
       </section>
 
@@ -40,11 +76,21 @@
           <li>理解</li>
           <li>絵として定着</li>
         </ol>
-        <div class="frame">
+        <div class="frame" id="frame">
           <canvas id="canvas" role="img" aria-label="AIが文章を読み取る過程の絵"></canvas>
+          <button type="button" class="fullscreen" id="fullscreen" aria-pressed="false" hidden>全画面で見る</button>
         </div>
         <p class="caption" id="caption" aria-live="polite"></p>
         <p class="drift" id="drift"></p>
+      </section>
+
+      <section class="story" id="story" aria-labelledby="story-title" hidden>
+        <h2 id="story-title">この絵ができるまで</h2>
+        <div id="story-lead"></div>
+        <details class="story-more" id="story-more">
+          <summary>続きを読む</summary>
+          <div id="story-rest"></div>
+        </details>
       </section>
 
       <details class="how">
@@ -53,17 +99,17 @@
           <dt>読む</dt>
           <dd>AIは文章を文字ではなく「トークン」という単位に区切って読みます。上に並ぶのが、AIが実際に区切ったトークンです。</dd>
           <dt>意味の空間へ</dt>
-          <dd>先頭から1トークンずつ読み進めるたびに、その時点までの文章をAIが384個の数値(ベクトル)で表します。それを主成分分析で2次元に縮めた位置が点です。点を読んだ順につないだ線は、理解が移っていった軌跡です。点が大きいほど、そのトークンを読んで理解が大きく動いたことを表します。色は第1〜第3主成分を赤・緑・青に対応させたもので、色が近い点は意味の空間で近い場所にあります。</dd>
+          <dd>先頭から1トークンずつ読み進めるたびに、AIは2つの意味を384個の数値(ベクトル)で表します。一つは直近12トークンだけの意味(いま読んでいる所)で、上の帯から飛んでいく小さな点です。文章の場面が変わるたびに大きく動きます。もう一つは先頭からそこまでの文章全体の意味(理解)で、太く光る線として伸びていきます。読むほど落ち着いていく理解の軌跡です。位置は主成分分析で2次元に縮めたもので、色は第1〜第3主成分を赤・緑・青に対応させています。色が近い点は意味の空間で近い場所にあります。</dd>
           <dt>理解</dt>
-          <dd>「海」「記憶」など40の概念語も同じ方法でベクトルにして、同じ空間に置いています。文章全体のベクトルに近い概念が光り、点線で結ばれます。</dd>
+          <dd>「海」「記憶」など117の概念語も同じ方法でベクトルにして、同じ空間に置いています。文章全体の意味に最も近い3〜5個が大きく光って点線で結ばれ、読みながら思い浮かべた概念(いま読んでいる所に最も近かったもの)が、思い浮かべた順に小さく灯ります。長い文章ほど思い浮かべる概念が増えます。</dd>
           <dt>絵として定着</dt>
-          <dd>軌跡に沿って流れ、近い概念のまわりを巡る粒子の線で、一枚の絵に仕上げます。粒子の動きは文章から決まるので、同じ文章からは毎回同じ絵が生まれます。</dd>
+          <dd>いま読んでいる所の軌跡に沿って流れ、光った概念と思い浮かべた概念のまわりを巡る粒子の線で、一枚の絵に仕上げます。長く思い浮かべた概念ほど多くの粒子が集まります。粒子の動きは文章から決まるので、同じ文章・同じ上限・同じモデルからは毎回同じ絵が生まれます。</dd>
         </dl>
       </details>
     </main>
 
     <footer class="foot">
-      <p>AIモデル: multilingual-e5-small(Transformers.js でこの端末の中で動きます)。書いた文章はどこにも送られません。初回だけモデル(約120MB)をダウンロードします。</p>
+      <p>AIモデル: multilingual-e5-small(Transformers.js でこの端末の中で動きます)。書いた文章はどこにも送られません。初回だけモデルをダウンロードします(WebGPU で半精度の計算ができる端末では約235MB、それ以外では約120MB)。</p>
     </footer>
 
     <script type="module" src="/src/main.ts"></script>
