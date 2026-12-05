@@ -94,7 +94,11 @@ const ids = (t: Tensor) => Array.from(t.data as BigInt64Array, Number);
 
 function textIds(text: string, limit = MODEL_MAX): { tokens: string[]; ids: number[] } {
   const tokens = tokenizer!.tokenize(text).slice(0, limit);
-  return { tokens, ids: tokenizer!.convert_tokens_to_ids(tokens) as number[] };
+  // 語彙に無い文字(「𠮷」「彁」などの珍しい漢字)は番号が undefined になるので、
+  // トークナイザの通常の変換と同じく「不明な文字」(<unk>)の番号にする
+  const unk = tokenizer!.unk_token_id ?? 3;
+  const ids = (tokenizer!.convert_tokens_to_ids(tokens) as (number | undefined)[]).map((id) => id ?? unk);
+  return { tokens, ids };
 }
 
 // e5 の作法どおり "query: " を前に付けて、[CLS] … [SEP] で包む
