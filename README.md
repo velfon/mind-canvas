@@ -41,9 +41,19 @@ npm run deploy   # ビルドして Cloudflare Workers へデプロイ(wrangler)
 
 ## ロリポップ！デプロイナウ(写しの公開)
 
-ビルド済みの `dist/` を静的サイトとしてアップロードする。
+- 公開先: https://mind-canvas.lolipop-now.app (プロジェクト ID `01M93B7C8M57TRXEJ4CJ31XDXQ`、`.lolipop/project.json`)
+- ビルド設定は「静的サイト・ビルドなし・出力 `.`」。手元でビルドした `dist/` をそのまま上げる。
 
 ```bash
-npm run build
-lolipop deploy --dir dist   # .lolipop/project.json のプロジェクトへ
+npm run deploy:lolipop
 ```
+
+- `lolipop deploy --dir dist` は `.gitignore` の `dist` を見て「deploy 対象のファイルがありません」になる(2026-12-06 に確認)。
+  そのため `dist/` をリポジトリの外(`$TMPDIR/mind-canvas-dist`)に写してから上げている。
+- デプロイナウは `public/_headers` を読まないので、セキュリティヘッダ(CSP など)は Cloudflare 側にだけ付く。
+
+## 注意
+
+- Hugging Face は Referer が `*.workers.dev` のモデル取得に 404 を返す(2026-12-05 に確認)。
+  `public/_headers` の `Referrer-Policy: no-referrer` はそのため。外すと Cloudflare 版でモデルが読めなくなる。
+- CSP の `script-src` の `blob:` は、Transformers.js が推論エンジンのローダを blob URL にして読むために要る。

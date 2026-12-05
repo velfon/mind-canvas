@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:lolipop": "npm run build && rm -rf \"${TMPDIR:-/tmp}/mind-canvas-dist\" && cp -R dist \"${TMPDIR:-/tmp}/mind-canvas-dist\" && lolipop deploy --dir \"${TMPDIR:-/tmp}/mind-canvas-dist\" --project 01M93B7C8M57TRXEJ4CJ31XDXQ"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2"
