@@ -1,0 +1,341 @@
+/* 上半分は人の側(霧色の紙と手書きの書体)、下の絵は機械の内側(深い藍の空間)として描き分ける */
+:root {
+  --fog: #e3e6ea;
+  --paper: #f1f3f6;
+  --ink: #1b2130;
+  --muted: #5f6879;
+  --rule: #c5cad3;
+  --machine: #2f46c9;
+  --deep: #0d1424;
+  --lamp: #fff4d6;
+  --hand: 'Klee One', 'Hiragino Mincho ProN', serif;
+  --sans: 'Murecho', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--fog);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.75;
+}
+
+:focus-visible {
+  outline: 2px solid var(--machine);
+  outline-offset: 2px;
+}
+
+.head,
+main,
+.foot {
+  width: min(1080px, 100% - 32px);
+  margin-inline: auto;
+}
+
+.head {
+  padding: 40px 0 8px;
+}
+
+h1 {
+  margin: 0;
+  font-family: var(--hand);
+  font-weight: 600;
+  font-size: clamp(30px, 5vw, 44px);
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
+.lede {
+  margin: 10px 0 0;
+  max-width: 40em;
+  color: var(--muted);
+}
+
+/* ---- 書く ---- */
+
+.write {
+  margin-top: 24px;
+}
+
+.label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  min-height: 7.5em;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background:
+    repeating-linear-gradient(to bottom, transparent 0, transparent calc(1.7em - 1px), rgba(27, 33, 48, 0.07) calc(1.7em - 1px), rgba(27, 33, 48, 0.07) 1.7em)
+    local,
+    var(--paper);
+  background-position: 0 14px;
+  color: var(--ink);
+  font-family: var(--hand);
+  font-size: clamp(19px, 2.6vw, 23px);
+  line-height: 1.7;
+}
+
+textarea::placeholder {
+  color: #9aa1ad;
+}
+
+textarea:focus-visible {
+  outline-offset: 0;
+  border-color: var(--machine);
+}
+
+.row {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+}
+
+.examples-label {
+  font-size: 13px;
+  color: var(--muted);
+  margin-right: 2px;
+}
+
+.example {
+  font: inherit;
+  font-family: var(--hand);
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.example:hover {
+  border-color: var(--ink);
+  background: var(--paper);
+}
+
+.create {
+  flex: none;
+  font: inherit;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.08em;
+  color: #fff;
+  background: var(--machine);
+  border: 0;
+  border-radius: 6px;
+  padding: 12px 28px;
+  cursor: pointer;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.15);
+}
+
+.create:hover {
+  background: #2638a8;
+}
+
+.create:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.status {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.status p {
+  margin: 0;
+}
+
+.bar {
+  height: 3px;
+  margin-top: 6px;
+  background: var(--rule);
+  border-radius: 2px;
+  overflow: hidden;
+  max-width: 420px;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--machine);
+  transition: width 0.2s linear;
+}
+
+/* ---- AIの読み取り ---- */
+
+.view {
+  margin-top: 28px;
+}
+
+/* 段階は実際の処理の順序なので、線でつないだ順序として示す */
+.stages {
+  list-style: none;
+  display: flex;
+  margin: 0 0 10px;
+  padding: 0;
+  font-size: 13px;
+  color: #8d95a3;
+}
+
+.stages li {
+  position: relative;
+  flex: 1;
+  padding-top: 12px;
+  transition: color 0.3s;
+}
+
+.stages li::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 6px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--rule);
+  transition: background 0.3s;
+}
+
+.stages li.done {
+  color: var(--ink);
+}
+
+.stages li.done::before {
+  background: var(--ink);
+}
+
+.stages li.now {
+  color: var(--machine);
+  font-weight: 700;
+}
+
+.stages li.now::before {
+  background: var(--machine);
+}
+
+.frame {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--deep);
+  box-shadow: 0 18px 40px -24px rgba(13, 20, 36, 0.6);
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  max-height: 78vh;
+}
+
+.caption {
+  margin: 18px 0 0;
+  font-size: clamp(17px, 2.2vw, 20px);
+  line-height: 1.6;
+  min-height: 1.6em;
+}
+
+.caption strong {
+  font-family: var(--hand);
+  font-weight: 600;
+  color: var(--machine);
+}
+
+.drift {
+  margin: 4px 0 0;
+  color: var(--muted);
+  min-height: 1.75em;
+}
+
+.how {
+  margin: 28px 0 0;
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+}
+
+.how summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.how dl {
+  margin: 12px 0 0;
+  max-width: 46em;
+}
+
+.how dt {
+  font-weight: 700;
+  margin-top: 12px;
+}
+
+.how dd {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+
+.foot {
+  padding: 32px 0 48px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  .head {
+    padding-top: 24px;
+  }
+  .row {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .create {
+    width: 100%;
+  }
+  canvas {
+    aspect-ratio: 4 / 5;
+  }
+  .stages {
+    font-size: 11.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+
+[hidden] {
+  display: none !important;
+}

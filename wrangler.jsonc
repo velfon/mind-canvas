@@ -1,0 +1,8 @@
+{
+  "name": "mind-canvas",
+  "compatibility_date": "2026-11-01",
+  // Cloudflare のアカウント ID(秘密情報ではない)。shop-scout と同じアカウントに公開する
+  "account_id": "fc403bca32b7e2bd6ede7cb1edfaf011",
+  // Worker のコードは持たず、dist/ の静的ファイルをそのまま配信する
+  "assets": { "directory": "./dist" }
+}

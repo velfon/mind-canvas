@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>mind-canvas — AIが文章をどう読んだかを描く</title>
+    <meta name="description" content="書いた文章をブラウザの中のAIが読み、言葉を意味の空間に置いて理解していく過程を一枚の絵にします。" />
+    <meta name="theme-color" content="#e3e6ea" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101828'/%3E%3Cpath d='M6 22 C11 12 15 24 20 13 S26 10 27 9' fill='none' stroke='%2391a7ff' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='27' cy='9' r='2.6' fill='%23fff4d6'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Murecho:wght@400;500;700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <header class="head">
+      <h1>mind-canvas</h1>
+      <p class="lede">書いた文章を、ブラウザの中のAIが読みます。描かれるのは書かれた物の姿ではなく、AIがその文章をどう読み、どう理解したかです。</p>
+    </header>
+
+    <main>
+      <section class="write" aria-label="文章を書く">
+        <label class="label" for="text">あなたの文章</label>
+        <textarea id="text" rows="3" maxlength="200" placeholder="思い浮かんだことを、ひとこと書いてください"></textarea>
+        <div class="row">
+          <div class="examples" id="examples">
+            <span class="examples-label">例文で試す</span>
+          </div>
+          <button type="button" class="create" id="create">絵を創る</button>
+        </div>
+        <div class="status" id="status-box" hidden>
+          <p id="status" aria-live="polite"></p>
+          <div class="bar" id="bar" hidden><span id="bar-fill"></span></div>
+        </div>
+      </section>
+
+      <section class="view" aria-label="AIの読み取り">
+        <ol class="stages" id="stages" aria-label="AIの読み取りの段階">
+          <li>読む</li>
+          <li>意味の空間へ</li>
+          <li>理解</li>
+          <li>絵として定着</li>
+        </ol>
+        <div class="frame">
+          <canvas id="canvas" role="img" aria-label="AIが文章を読み取る過程の絵"></canvas>
+        </div>
+        <p class="caption" id="caption" aria-live="polite"></p>
+        <p class="drift" id="drift"></p>
+      </section>
+
+      <details class="how">
+        <summary>この絵の読み方</summary>
+        <dl>
+          <dt>読む</dt>
+          <dd>AIは文章を文字ではなく「トークン」という単位に区切って読みます。上に並ぶのが、AIが実際に区切ったトークンです。</dd>
+          <dt>意味の空間へ</dt>
+          <dd>先頭から1トークンずつ読み進めるたびに、その時点までの文章をAIが384個の数値(ベクトル)で表します。それを主成分分析で2次元に縮めた位置が点です。点を読んだ順につないだ線は、理解が移っていった軌跡です。点が大きいほど、そのトークンを読んで理解が大きく動いたことを表します。色は第1〜第3主成分を赤・緑・青に対応させたもので、色が近い点は意味の空間で近い場所にあります。</dd>
+          <dt>理解</dt>
+          <dd>「海」「記憶」など40の概念語も同じ方法でベクトルにして、同じ空間に置いています。文章全体のベクトルに近い概念が光り、点線で結ばれます。</dd>
+          <dt>絵として定着</dt>
+          <dd>軌跡に沿って流れ、近い概念のまわりを巡る粒子の線で、一枚の絵に仕上げます。粒子の動きは文章から決まるので、同じ文章からは毎回同じ絵が生まれます。</dd>
+        </dl>
+      </details>
+    </main>
+
+    <footer class="foot">
+      <p>AIモデル: multilingual-e5-small(Transformers.js でこの端末の中で動きます)。書いた文章はどこにも送られません。初回だけモデル(約120MB)をダウンロードします。</p>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
