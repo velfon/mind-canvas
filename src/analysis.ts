@@ -96,6 +96,38 @@ function pca(rows: Float32Array[], k: number, fit: Float32Array[] = rows): numbe
   });
 }
 
+/**
+ * 対称行列 M の固有値の大きい順に k 本の固有ベクトルを、べき乗法(求め済みの成分を取り除くデフレーション付き)で求める。
+ * 初期ベクトルと反復回数を固定して、同じ入力からは同じ結果になるようにしている
+ */
+function topEigenvectors(M: Float64Array[], k: number): Float64Array[] {
+  const m = M.length;
+  const out: Float64Array[] = [];
+  const w = new Float64Array(m);
+  for (let c = 0; c < k; c++) {
+    let v = Float64Array.from({ length: m }, (_, i) => 1 + Math.sin(i * 1.7 + c * 2.3));
+    for (let it = 0; it < 300; it++) {
+      for (let a = 0; a < m; a++) {
+        const row = M[a];
+        let s = 0;
+        for (let j = 0; j < m; j++) s += row[j] * v[j];
+        w[a] = s;
+      }
+      for (const u of out) {
+        let p = 0;
+        for (let i = 0; i < m; i++) p += w[i] * u[i];
+        for (let i = 0; i < m; i++) w[i] -= p * u[i];
+      }
+      let len = 0;
+      for (let i = 0; i < m; i++) len += w[i] * w[i];
+      len = Math.sqrt(len) || 1;
+      v = Float64Array.from(w, (x) => x / len);
+    }
+    out.push(v);
+  }
+  return out;
+}
+
 function directionsByCovariance(X: Float32Array[], k: number): number[][] {
   const D = X[0].length;
   const C = Array.from({ length: D }, () => new Float64Array(D));
@@ -107,42 +139,13 @@ function directionsByCovariance(X: Float32Array[], k: number): number[][] {
       for (let b = a; b < D; b++) row[b] += xa * x[b];
     }
   for (let a = 0; a < D; a++) for (let b = 0; b < a; b++) C[a][b] = C[b][a];
-  const dirs: number[][] = [];
-  for (let c = 0; c < k; c++) {
-    let v = Array.from({ length: D }, (_, i) => 1 + Math.sin(i * 1.7 + c * 2.3));
-    for (let it = 0; it < 300; it++) {
-      const w = C.map((row) => row.reduce((s, g, j) => s + g * v[j], 0));
-      for (const u of dirs) {
-        const p = w.reduce((s, x, i) => s + x * u[i], 0);
-        for (let i = 0; i < D; i++) w[i] -= p * u[i];
-      }
-      const len = Math.sqrt(w.reduce((s, x) => s + x * x, 0)) || 1;
-      v = w.map((x) => x / len);
-    }
-    dirs.push(v);
-  }
-  return dirs;
+  return topEigenvectors(C, k).map((v) => Array.from(v));
 }
 
 function directionsByGram(X: Float32Array[], k: number): number[][] {
-  const n = X.length;
   const D = X[0].length;
-  const G = X.map((a) => X.map((b) => dot(a, b)));
-  const comps: number[][] = [];
-  for (let c = 0; c < k; c++) {
-    let v = Array.from({ length: n }, (_, i) => 1 + Math.sin(i * 1.7 + c * 2.3));
-    for (let it = 0; it < 300; it++) {
-      const w = G.map((row) => row.reduce((s, g, j) => s + g * v[j], 0));
-      // 求め済みの成分を取り除く(デフレーション)
-      for (const u of comps) {
-        const p = w.reduce((s, x, i) => s + x * u[i], 0);
-        for (let i = 0; i < n; i++) w[i] -= p * u[i];
-      }
-      const len = Math.sqrt(w.reduce((s, x) => s + x * x, 0)) || 1;
-      v = w.map((x) => x / len);
-    }
-    comps.push(v);
-  }
+  const G = X.map((a) => Float64Array.from(X, (b) => dot(a, b)));
+  const comps = topEigenvectors(G, k);
   // 点の空間での固有ベクトル u から、ベクトルの空間での方向 Xᵀu を作る
   return comps.map((u) => {
     const d = new Array<number>(D).fill(0);
@@ -155,6 +158,9 @@ function directionsByGram(X: Float32Array[], k: number): number[][] {
 }
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+
+/** 主成分の向きを決めるときの、概念語の重みの合計(何語ぶんとして扱うか) */
+const ANCHOR_FIT = 120;
 
 /**
  * 1つの軸の座標を、順序を保ったまま並べ直す。c の並びは [理解 n 個, いま読んでいる所 n 個, 概念]。
@@ -244,7 +250,10 @@ export function read(
     for (const r of set) for (let j = 0; j < D; j++) mean[j] += r[j] / set.length;
     return set.map((r) => r.map((x, j) => x - mean[j]));
   };
-  const [c1, c2, c3] = pca([...P, ...Lc, ...A], 3, [...own(Lc), ...own(A)]);
+  // 概念語が多いと、短い文章では向きが概念語の散らばりだけで決まってしまう。
+  // 概念語の重みの合計を ANCHOR_FIT 語ぶんにそろえて、文章の動きと釣り合わせる
+  const wA = Math.sqrt(Math.min(1, ANCHOR_FIT / A.length));
+  const [c1, c2, c3] = pca([...P, ...Lc, ...A], 3, [...own(Lc), ...own(A).map((r) => r.map((x) => x * wA))]);
   const range = (c: number[]) => {
     let lo = Infinity;
     let hi = -Infinity;
