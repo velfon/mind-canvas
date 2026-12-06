@@ -36,6 +36,7 @@ const storyLead = $('story-lead');
 const storyMore = $<HTMLDetailsElement>('story-more');
 const storyRest = $('story-rest');
 const examples = $('examples');
+const examplesBox = $<HTMLDetailsElement>('examples-box');
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let pending: { reading: Reading; story: string[] } | null = null;
@@ -416,6 +417,7 @@ for (const ex of EXAMPLES) {
   b.textContent = ex.length > 26 ? `${ex.slice(0, 24)}…(長い文章)` : ex;
   b.title = ex;
   b.addEventListener('click', () => {
+    examplesBox.open = false;
     text.value = ex;
     exact = false;
     recount();
@@ -424,6 +426,17 @@ for (const ex of EXAMPLES) {
   // 例文のボタンは、青空文庫の案内の前に並べる
   examples.querySelector('.examples-more')!.before(b);
 }
+
+// 例文の一覧は文章の枠に重なるので、外を押したときと Esc で閉じる
+document.addEventListener('click', (e) => {
+  if (examplesBox.open && !examplesBox.contains(e.target as Node)) examplesBox.open = false;
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && examplesBox.open) {
+    examplesBox.open = false;
+    examplesBox.querySelector('summary')!.focus();
+  }
+});
 
 // 完成した絵を PNG で保存する(文字のない完成形を、画面より細かく描き直して保存する)
 save.addEventListener('click', async () => {

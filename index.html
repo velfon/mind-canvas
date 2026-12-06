@@ -5,30 +5,38 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>mind-canvas — AIが文章をどう読んだかを描く</title>
     <meta name="description" content="書いた文章をブラウザの中のAIが読み、言葉を意味の空間に置いて理解していく過程を一枚の絵にします。" />
-    <meta name="theme-color" content="#e3e6ea" />
+    <meta name="theme-color" content="#07080b" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101828'/%3E%3Cpath d='M6 22 C11 12 15 24 20 13 S26 10 27 9' fill='none' stroke='%2391a7ff' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='27' cy='9' r='2.6' fill='%23fff4d6'/%3E%3C/svg%3E" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Murecho:wght@400;500;700&display=swap" rel="stylesheet" />
   </head>
   <body>
     <header class="head">
-      <h1>mind-canvas</h1>
+      <div class="topbar">
+        <p class="brand"><span class="brand-name">mind-canvas</span><span class="brand-tag">in-browser ai · nothing sent</span></p>
+        <nav class="nav" aria-label="サイト">
+          <a href="./about.html">このサイトについて</a>
+          <a class="home" href="https://lovenf.org/">lovenf<span>.org</span></a>
+        </nav>
+      </div>
+      <h1 class="sr-only">mind-canvas</h1>
       <p class="lede">書いた文章を、ブラウザの中のAIが読みます。描かれるのは書かれた物の姿ではなく、AIがその文章をどう読み、どう理解したかです。</p>
     </header>
 
     <main>
       <section class="write" aria-label="文章を書く">
-        <label class="label" for="text">あなたの文章</label>
-        <textarea id="text" rows="3" placeholder="思い浮かんだことを、ひとこと書いてください" aria-describedby="meter"></textarea>
+        <div class="write-head">
+          <label class="label" for="text">あなたの文章</label>
+          <details class="examples-box" id="examples-box">
+            <summary>例文で試す</summary>
+            <div class="examples" id="examples">
+              <p class="examples-more">
+                ほかにも、<a href="https://www.aozora.gr.jp/" target="_blank" rel="noopener">青空文庫</a>の小説や詩など、いろんな文章で試してみてください。作品の全文を貼り付けて読む長さの上限を上げると、画面いっぱいの込み入った絵になります。
+              </p>
+            </div>
+          </details>
+        </div>
+        <textarea id="text" rows="3" placeholder="思い浮かんだことを、なんでも書いてください" aria-describedby="meter"></textarea>
         <p class="meter" id="meter" aria-live="polite"></p>
         <div class="row">
-          <div class="examples" id="examples">
-            <span class="examples-label">例文で試す</span>
-            <p class="examples-more">
-              ほかにも、<a href="https://www.aozora.gr.jp/" target="_blank" rel="noopener">青空文庫</a>の小説や詩など、いろんな文章で試してみてください。作品の全文を貼り付けて読む長さの上限を上げると、画面いっぱいの込み入った絵になります。
-            </p>
-          </div>
           <button type="button" class="create" id="create">絵を創る</button>
         </div>
         <details class="depth">
@@ -116,7 +124,7 @@
 
     <footer class="foot">
       <p>AIモデル: multilingual-e5-small(Transformers.js でこの端末の中で動きます)。書いた文章はどこにも送られません。初回だけモデルをダウンロードします(WebGPU で半精度の計算ができる端末では約235MB、それ以外では約120MB)。</p>
-      <p class="foot-links"><a href="./about.html">このサイトについて</a> · <a href="https://lovenf.org/">lovenf.org</a></p>
+      <p class="foot-links"><a href="./about.html">このサイトについて</a><a class="home" href="https://lovenf.org/">lovenf<span>.org</span></a></p>
     </footer>
 
     <script type="module" src="/src/main.ts"></script>

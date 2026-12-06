@@ -11,15 +11,15 @@ interface View {
   cy: number;
 }
 
-const BG_TOP = '#121b2e';
-const BG_BOTTOM = '#090f1b';
+const BG_TOP = '#0b0e15';
+const BG_BOTTOM = '#040507';
 const GRID = 'rgba(160, 180, 220, 0.07)';
 const AXIS_TEXT = 'rgba(170, 186, 220, 0.38)';
 /** 絵が完成してから文字を見せておく時間と、消していく時間(ミリ秒) */
 const LABEL_HOLD = 2000;
 const LABEL_FADE = 2500;
-const HAND = '"Klee One", "Hiragino Mincho ProN", serif';
-const SANS = '"Murecho", "Hiragino Sans", sans-serif';
+const MONO = 'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", Meiryo, monospace';
+const SANS = '"Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", Meiryo, system-ui, sans-serif';
 
 const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
@@ -273,7 +273,7 @@ export class Painter {
     const pad = this.W < 480 ? 16 : 28;
     this.stripMax = this.H * 0.42;
     // 長い文章は、帯が画面の上 4 割に収まるまで文字を小さくする(8px より小さくはしない)
-    ctx.font = `100px ${HAND}`;
+    ctx.font = `100px ${MONO}`;
     const widths = r.points.map((p) => ctx.measureText(p.token).width / 100);
     const layout = (font: number) => {
       const gap = font * 0.18;
@@ -410,7 +410,7 @@ export class Painter {
     }
 
     // 読む: トークンが1つずつ現れる帯。空間へ飛び立ったものから消えていく
-    ctx.font = `${this.stripFont}px ${HAND}`;
+    ctx.font = `${this.stripFont}px ${MONO}`;
     ctx.textBaseline = 'alphabetic';
     for (let i = 0; i < n; i++) {
       const appear = clamp01((t - i * tl.read) / 260);

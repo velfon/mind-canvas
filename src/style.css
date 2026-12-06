@@ -1,15 +1,25 @@
-/* 上半分は人の側(霧色の紙と手書きの書体)、下の絵は機械の内側(深い藍の空間)として描き分ける */
+/*
+ * lovenf.org の作品群とそろえた見た目: ほぼ黒の地、等幅の書体、細い線の枠、作品ごとに1つのアクセント色。
+ * mind-canvas のアクセントは、理解の軌跡と同じ青(--accent)。絵の枠は lovenf.org のスコープのような縁で囲む
+ */
 :root {
-  --fog: #e3e6ea;
-  --paper: #f1f3f6;
-  --ink: #1b2130;
-  --muted: #5f6879;
-  --rule: #c5cad3;
-  --machine: #2f46c9;
-  --deep: #0d1424;
+  color-scheme: dark;
+  --bg: #07080b;
+  --bezel: #0b0d11;
+  --screen: #040507;
+  --line: #1c2129;
+  --line-strong: #2a313c;
+  --ink: #edeff2;
+  --dim: #9aa1ac;
+  --faint: #565d68;
+  --accent: #91a7ff;
+  --accent-tint: rgba(145, 167, 255, 0.1);
   --lamp: #fff4d6;
-  --hand: 'Klee One', 'Hiragino Mincho ProN', serif;
-  --sans: 'Murecho', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+  --phosphor: #7fe8bf;
+  --amber: #ffd21e;
+  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Fira Code', Menlo, Consolas, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic', Meiryo, monospace;
+  --sans: 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic', Meiryo, system-ui, sans-serif;
+  --gutter: clamp(1.25rem, 3vw, 2.5rem);
 }
 
 * {
@@ -22,56 +32,156 @@ html {
 
 body {
   margin: 0;
-  background: var(--fog);
+  background: var(--bg);
   color: var(--ink);
-  font-family: var(--sans);
-  font-size: 15px;
-  line-height: 1.75;
+  font-family: var(--mono);
+  font-size: 14.5px;
+  line-height: 1.8;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(145, 167, 255, 0.45);
+}
+
+a:hover {
+  text-decoration-color: currentColor;
 }
 
 :focus-visible {
-  outline: 2px solid var(--machine);
+  outline: 1px solid var(--accent);
   outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .head,
 main,
 .foot {
-  width: min(1080px, 100% - 32px);
+  width: min(1080px, 100% - 2 * var(--gutter));
   margin-inline: auto;
 }
 
+/* 小さな見出し: 等幅・大文字・字間を広く(lovenf.org の CH 見出しと同じ扱い) */
+.label,
+.depth-h,
+.guide caption,
+.guide th {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+/* ---- 上の帯 ---- */
+
 .head {
-  padding: 40px 0 8px;
+  padding: 22px 0 4px;
+}
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 0;
+}
+
+.brand-name {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.brand-tag {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.nav {
+  display: flex;
+  gap: 22px;
+  font-size: 13px;
+}
+
+.nav a,
+.foot-links a {
+  color: var(--dim);
+  text-decoration: none;
+}
+
+.nav a:hover,
+.foot-links a:hover {
+  color: var(--ink);
+}
+
+/* lovenf.org のロゴと同じく、.org を淡くする */
+.home {
+  font-weight: 600;
+  color: var(--ink) !important;
+}
+
+.home span {
+  font-weight: 400;
+  color: var(--faint);
 }
 
 h1 {
-  margin: 0;
-  font-family: var(--hand);
+  margin: 26px 0 0;
+  font-size: clamp(20px, 3vw, 26px);
   font-weight: 600;
-  font-size: clamp(30px, 5vw, 44px);
-  letter-spacing: 0.02em;
-  line-height: 1.2;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
 }
 
 .lede {
-  margin: 10px 0 0;
-  max-width: 40em;
-  color: var(--muted);
+  margin: 18px 0 0;
+  max-width: 34em;
+  font-size: clamp(15px, 1.8vw, 17px);
+  line-height: 1.9;
+  color: var(--ink);
 }
 
 /* ---- 書く ---- */
 
 .write {
-  margin-top: 24px;
+  margin-top: 26px;
+}
+
+/* 「あなたの文章」の見出しの行。右端に例文の開閉を置く */
+.write-head {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
 }
 
 .label {
   display: block;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--muted);
-  margin-bottom: 6px;
 }
 
 textarea {
@@ -80,34 +190,79 @@ textarea {
   resize: vertical;
   min-height: 7.5em;
   padding: 14px 16px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background:
-    repeating-linear-gradient(to bottom, transparent 0, transparent calc(1.7em - 1px), rgba(27, 33, 48, 0.07) calc(1.7em - 1px), rgba(27, 33, 48, 0.07) 1.7em)
-    local,
-    var(--paper);
-  background-position: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--screen);
   color: var(--ink);
-  font-family: var(--hand);
-  font-size: clamp(19px, 2.6vw, 23px);
-  line-height: 1.7;
+  caret-color: var(--accent);
+  font-family: var(--sans);
+  font-size: clamp(17px, 2.2vw, 20px);
+  line-height: 1.75;
 }
 
 textarea::placeholder {
-  color: #9aa1ad;
+  color: var(--faint);
 }
 
 textarea:focus-visible {
-  outline-offset: 0;
-  border-color: var(--machine);
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 24px -8px rgba(145, 167, 255, 0.5);
 }
 
 .row {
   display: flex;
   gap: 16px;
   align-items: flex-start;
-  justify-content: space-between;
+  justify-content: flex-end;
   margin-top: 12px;
+}
+
+/* 例文は折りたたんでおき、開くと「あなたの文章」の枠の上に重ねて並べる */
+.examples-box > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  font-size: 13px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.examples-box > summary::-webkit-details-marker {
+  display: none;
+}
+
+.examples-box > summary::before {
+  content: '▸';
+  color: var(--accent);
+  transition: transform 0.2s;
+}
+
+.examples-box[open] > summary {
+  color: var(--accent);
+}
+
+.examples-box[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.examples-box > summary:hover {
+  color: var(--ink);
+}
+
+/* 見出しの行の下端から 8px 下(= 文章の枠の上端)に、枠と同じ幅で重ねる */
+.examples-box .examples {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  padding: 14px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bezel);
+  box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.85);
 }
 
 .examples {
@@ -117,73 +272,74 @@ textarea:focus-visible {
   align-items: center;
 }
 
-.examples-label {
-  font-size: 13px;
-  color: var(--muted);
-  margin-right: 2px;
-}
-
 .example {
   font: inherit;
-  font-family: var(--hand);
-  font-size: 15px;
-  line-height: 1.4;
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.45;
   text-align: left;
-  color: var(--ink);
+  color: var(--dim);
   background: transparent;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
   padding: 6px 10px;
   cursor: pointer;
 }
 
+.example:hover {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
+.example:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .examples-more {
   flex-basis: 100%;
-  margin: 4px 0 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--muted);
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--dim);
 }
 
-.examples-more a {
-  color: var(--machine);
-}
-
-.example:hover {
-  border-color: var(--ink);
-  background: var(--paper);
-}
-
+/* 主な操作は、アクセント色の枠のボタン(lovenf.org の ▶ PLAY と同じ形) */
 .create {
   flex: none;
   font: inherit;
-  font-weight: 700;
-  font-size: 16px;
-  letter-spacing: 0.08em;
-  color: #fff;
-  background: var(--machine);
-  border: 0;
-  border-radius: 6px;
-  padding: 12px 28px;
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+  background: var(--accent-tint);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 11px 26px;
   cursor: pointer;
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.15);
+}
+
+.create::before {
+  content: '▶ ';
+  font-size: 0.8em;
 }
 
 .create:hover {
-  background: #2638a8;
+  color: var(--bg);
+  background: var(--accent);
 }
 
 .create:disabled {
-  background: #9aa3b5;
-  color: rgba(255, 255, 255, 0.85);
-  box-shadow: none;
+  color: var(--faint);
+  background: transparent;
+  border-color: var(--line-strong);
   cursor: not-allowed;
 }
 
 /* 準備中は、押せないことと、待っていることを両方見せる */
 .create.waiting {
   cursor: progress;
-  background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.16) 0 10px, transparent 10px 20px);
+  background-image: repeating-linear-gradient(-45deg, rgba(145, 167, 255, 0.07) 0 10px, transparent 10px 20px);
   background-size: 28px 28px;
   animation: waiting 1s linear infinite;
 }
@@ -197,7 +353,7 @@ textarea:focus-visible {
 .status {
   margin-top: 12px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--dim);
 }
 
 .status p {
@@ -207,27 +363,24 @@ textarea:focus-visible {
 /* モデルのダウンロード中は、目立つ帯で進み具合を見せる */
 .status.loading {
   padding: 12px 14px;
-  border: 1px solid #b9c3ee;
-  border-radius: 8px;
-  background: #eef1fd;
+  border: 1px solid var(--line-strong);
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bezel);
   color: var(--ink);
-  font-size: 14px;
-  font-weight: 500;
 }
 
 .status.loading .bar {
-  height: 8px;
+  height: 6px;
   max-width: none;
   margin-top: 10px;
-  border-radius: 4px;
-  background: #d5dbf3;
 }
 
 .bar {
   height: 3px;
   margin-top: 6px;
-  background: var(--rule);
-  border-radius: 2px;
+  background: var(--line);
+  border-radius: 1px;
   overflow: hidden;
   max-width: 420px;
 }
@@ -236,41 +389,66 @@ textarea:focus-visible {
   display: block;
   height: 100%;
   width: 0;
-  background: var(--machine);
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
   transition: width 0.2s linear;
 }
 
 .meter {
   margin: 6px 0 0;
   min-height: 1.6em;
-  font-size: 13px;
-  color: var(--muted);
+  font-size: 12.5px;
+  color: var(--faint);
 }
 
-/* ---- 読む長さ ---- */
+.cancel {
+  margin-top: 8px;
+  font: inherit;
+  font-size: 12.5px;
+  padding: 3px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.cancel:hover {
+  color: var(--ink);
+  border-color: var(--dim);
+}
+
+/* ---- AIモデルと読む長さ ---- */
+
+details > summary {
+  cursor: pointer;
+}
 
 .depth {
-  margin-top: 14px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: rgba(241, 243, 246, 0.55);
+  margin-top: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--bezel);
 }
 
-.depth summary {
-  cursor: pointer;
+.depth > summary {
   padding: 10px 14px;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13px;
+  color: var(--ink);
 }
 
 .depth summary span {
-  font-weight: 400;
-  color: var(--muted);
+  color: var(--dim);
 }
 
 .depth-body {
-  padding: 0 14px 14px;
-  font-size: 13.5px;
+  padding: 2px 14px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.depth-h {
+  margin: 18px 0 8px;
 }
 
 .depth-lede,
@@ -278,140 +456,17 @@ textarea:focus-visible {
 .note {
   margin: 0 0 10px;
   max-width: 52em;
-  color: var(--muted);
+  color: var(--dim);
 }
 
 .estimate {
   color: var(--ink);
-  font-weight: 500;
 }
 
 .note {
-  margin: 10px 0 0;
+  margin: 12px 0 0;
   font-size: 12px;
-}
-
-.limit-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  margin-bottom: 10px;
-}
-
-.limit-row label {
-  font-weight: 500;
-}
-
-.limit-row input {
-  width: 7em;
-  font: inherit;
-  font-size: 15px;
-  padding: 6px 8px;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: var(--paper);
-  color: var(--ink);
-}
-
-.unit {
-  color: var(--muted);
-}
-
-.presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.preset {
-  font: inherit;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  padding: 4px 9px;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.preset:hover {
-  border-color: var(--ink);
-}
-
-.preset[aria-pressed='true'] {
-  background: var(--machine);
-  border-color: var(--machine);
-  color: #fff;
-}
-
-.guide {
-  border-collapse: collapse;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.guide caption {
-  text-align: left;
-  color: var(--muted);
-  font-size: 12px;
-  padding-bottom: 4px;
-}
-
-.guide th,
-.guide td {
-  text-align: right;
-  padding: 3px 14px 3px 0;
-  border-bottom: 1px solid var(--rule);
-  /* 「1秒未満」「約1時間32分」などを途中で折り返さない(字数の列だけは「〜」の後ろで折り返せる) */
-  white-space: nowrap;
-}
-
-.guide td:nth-child(2) {
-  white-space: normal;
-}
-
-.guide td span {
-  display: inline-block;
-  white-space: nowrap;
-}
-
-.guide th {
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.guide tr.current td {
-  color: var(--machine);
-  font-weight: 700;
-}
-
-.cancel {
-  margin-top: 8px;
-  font: inherit;
-  font-size: 13px;
-  padding: 4px 14px;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: var(--paper);
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.cancel:hover {
-  border-color: var(--ink);
-}
-
-.depth-h {
-  margin: 16px 0 6px;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.depth-h:first-child {
-  margin-top: 4px;
+  color: var(--faint);
 }
 
 .models {
@@ -425,25 +480,29 @@ textarea:focus-visible {
   gap: 10px;
   align-items: flex-start;
   padding: 10px 12px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--screen);
   cursor: pointer;
 }
 
+.model:hover {
+  border-color: var(--dim);
+}
+
 .model:has(input:checked) {
-  border-color: var(--machine);
-  box-shadow: 0 0 0 1px var(--machine);
+  border-color: var(--accent);
+  background: var(--accent-tint);
 }
 
 .model:has(input:disabled) {
   cursor: not-allowed;
-  opacity: 0.6;
+  opacity: 0.55;
 }
 
 .model input {
   margin-top: 5px;
-  accent-color: var(--machine);
+  accent-color: var(--accent);
 }
 
 .model-body {
@@ -459,37 +518,39 @@ textarea:focus-visible {
 }
 
 .model-size {
-  color: var(--muted);
-  font-size: 12.5px;
+  color: var(--faint);
+  font-size: 12px;
 }
 
+/* 状態の札は、lovenf.org の CH 番号と同じ細い枠の箱 */
 .model-tag {
-  font-size: 11.5px;
-  padding: 0 7px;
-  border-radius: 10px;
-  background: #e2e5ea;
-  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  color: var(--dim);
 }
 
 .model-tag[data-tag='使用中'] {
-  background: var(--machine);
-  color: #fff;
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .model-tag[data-tag='ダウンロード済み'] {
-  background: #dfe9dc;
-  color: #2f5a2a;
+  border-color: rgba(127, 232, 191, 0.5);
+  color: var(--phosphor);
 }
 
 .model-tag[data-tag='ダウンロード中'] {
-  background: #fff1cf;
-  color: #7a5600;
+  border-color: rgba(255, 210, 30, 0.5);
+  color: var(--amber);
 }
 
 .model-note,
 .model-speed {
-  color: var(--muted);
-  font-size: 12.5px;
+  color: var(--dim);
+  font-size: 12px;
 }
 
 .model-speed {
@@ -499,18 +560,25 @@ textarea:focus-visible {
 .model-action {
   margin-top: 10px;
   font: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  padding: 8px 16px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--machine);
-  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--accent-tint);
+  color: var(--accent);
   cursor: pointer;
 }
 
+.model-action:hover {
+  background: var(--accent);
+  color: var(--bg);
+}
+
 .model-action:disabled {
-  background: #9aa3b5;
+  border-color: var(--line-strong);
+  background: transparent;
+  color: var(--faint);
   cursor: not-allowed;
 }
 
@@ -519,19 +587,18 @@ p.model-note {
 }
 
 .choose {
-  margin-top: 10px;
+  margin-top: 12px;
   max-width: 52em;
 }
 
 .choose summary {
-  cursor: pointer;
-  font-weight: 500;
+  color: var(--ink);
 }
 
 .choose ul {
   margin: 6px 0 0;
   padding-left: 1.3em;
-  color: var(--muted);
+  color: var(--dim);
 }
 
 .choose li {
@@ -539,71 +606,175 @@ p.model-note {
 }
 
 .choose strong {
+  font-weight: 600;
   color: var(--ink);
 }
 
+.limit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 10px;
+}
+
+.limit-row label {
+  color: var(--ink);
+}
+
+.limit-row input {
+  width: 7em;
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--screen);
+  color: var(--ink);
+}
+
+.limit-row input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.unit {
+  color: var(--dim);
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preset {
+  font: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.preset:hover {
+  color: var(--ink);
+  border-color: var(--dim);
+}
+
+.preset[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.guide {
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.guide caption {
+  text-align: left;
+  padding-bottom: 6px;
+  letter-spacing: 0.06em;
+  text-transform: none;
+}
+
+.guide th,
+.guide td {
+  text-align: right;
+  padding: 4px 16px 4px 0;
+  border-bottom: 1px solid var(--line);
+  /* 「1秒未満」「約1時間32分」などを途中で折り返さない(字数の列だけは「〜」の後ろで折り返せる) */
+  white-space: nowrap;
+}
+
+.guide td {
+  color: var(--dim);
+}
+
+.guide td:nth-child(2) {
+  white-space: normal;
+}
+
+.guide td span {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.guide th {
+  font-size: 11px;
+  border-bottom-color: var(--line-strong);
+}
+
+.guide tr.current td {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .guide td.mine {
-  color: var(--machine);
+  color: var(--accent);
 }
 
 /* ---- AIの読み取り ---- */
 
 .view {
-  margin-top: 28px;
+  margin-top: 30px;
 }
 
-/* 段階は実際の処理の順序なので、線でつないだ順序として示す */
+/* 段階は実際の処理の順序なので、区切った帯の中を左から順に進む */
 .stages {
   list-style: none;
   display: flex;
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   padding: 0;
-  font-size: 13px;
-  color: #8d95a3;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  overflow: hidden;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--faint);
 }
 
 .stages li {
-  position: relative;
   flex: 1;
-  padding-top: 12px;
-  transition: color 0.3s;
+  padding: 5px 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    color 0.3s,
+    background 0.3s;
 }
 
-.stages li::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 6px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--rule);
-  transition: background 0.3s;
+.stages li + li {
+  border-left: 1px solid var(--line-strong);
 }
 
 .stages li.done {
-  color: var(--ink);
-}
-
-.stages li.done::before {
-  background: var(--ink);
+  color: var(--dim);
 }
 
 .stages li.now {
-  color: var(--machine);
-  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-tint);
 }
 
-.stages li.now::before {
-  background: var(--machine);
-}
-
+/* 絵の枠: lovenf.org のスコープの縁 */
 .frame {
   position: relative;
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--deep);
-  box-shadow: 0 18px 40px -24px rgba(13, 20, 36, 0.6);
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: var(--bezel);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.03),
+    0 30px 60px -30px rgba(0, 0, 0, 0.9);
 }
 
 canvas {
@@ -611,32 +782,38 @@ canvas {
   width: 100%;
   aspect-ratio: 3 / 2;
   max-height: 78vh;
+  border-radius: 12px;
+  background: var(--screen);
 }
 
 .frame-tools {
   position: absolute;
-  right: 10px;
-  bottom: 10px;
+  right: 22px;
+  bottom: 22px;
   display: flex;
   gap: 6px;
 }
 
 .tool {
   font: inherit;
-  font-size: 12px;
-  padding: 4px 10px;
-  border: 1px solid rgba(170, 186, 220, 0.35);
-  border-radius: 6px;
-  background: rgba(9, 15, 27, 0.6);
-  color: rgba(214, 224, 246, 0.85);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  padding: 3px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: rgba(4, 5, 7, 0.75);
+  color: var(--dim);
   cursor: pointer;
 }
 
 .tool:hover {
-  border-color: rgba(214, 224, 246, 0.8);
+  color: var(--ink);
+  border-color: var(--dim);
 }
 
 .frame:fullscreen {
+  padding: 0;
+  border: 0;
   border-radius: 0;
 }
 
@@ -645,54 +822,71 @@ canvas {
   height: 100vh;
   aspect-ratio: auto;
   max-height: none;
+  border-radius: 0;
 }
 
 .caption {
-  margin: 18px 0 0;
-  font-size: clamp(17px, 2.2vw, 20px);
-  line-height: 1.6;
-  min-height: 1.6em;
+  margin: 20px 0 0;
+  font-size: clamp(16px, 2vw, 19px);
+  line-height: 1.7;
+  min-height: 1.7em;
 }
 
-.caption strong {
-  font-family: var(--hand);
+.caption strong,
+.story strong {
   font-weight: 600;
-  color: var(--machine);
+  color: var(--accent);
 }
 
 .drift {
   margin: 4px 0 0;
-  color: var(--muted);
-  min-height: 1.75em;
+  color: var(--dim);
+  min-height: 1.8em;
+}
+
+.drift strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* セクションの見出しは、右へ伸びる細い線を伴う(lovenf.org の CH 見出しと同じ) */
+.story h2,
+.how > summary,
+.about-list dt {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--ink);
+}
+
+.story h2::after,
+.how > summary::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
 }
 
 .story {
-  margin: 28px 0 0;
+  margin: 34px 0 0;
   max-width: 46em;
 }
 
 .story h2 {
-  margin: 0 0 8px;
-  font-family: var(--hand);
-  font-weight: 600;
-  font-size: 22px;
+  margin: 0 0 12px;
 }
 
 .story p {
   margin: 0 0 12px;
-  line-height: 1.9;
-}
-
-.story strong {
-  font-family: var(--hand);
-  font-weight: 600;
-  color: var(--machine);
+  line-height: 1.95;
+  color: var(--dim);
 }
 
 .story-more summary {
-  cursor: pointer;
-  font-weight: 500;
-  color: var(--machine);
+  color: var(--accent);
   margin-bottom: 10px;
 }
 
@@ -700,19 +894,26 @@ canvas {
   margin-bottom: 12px;
 }
 
-.drift strong {
-  font-weight: 500;
-}
-
 .how {
-  margin: 28px 0 0;
-  border-top: 1px solid var(--rule);
-  padding-top: 12px;
+  margin: 34px 0 0;
 }
 
-.how summary {
-  cursor: pointer;
-  font-weight: 500;
+.how > summary {
+  list-style: none;
+}
+
+.how > summary::-webkit-details-marker {
+  display: none;
+}
+
+.how > summary::before {
+  content: '▸';
+  color: var(--accent);
+  transition: transform 0.2s;
+}
+
+.how[open] > summary::before {
+  transform: rotate(90deg);
 }
 
 .how dl {
@@ -721,24 +922,41 @@ canvas {
 }
 
 .how dt {
-  font-weight: 700;
-  margin-top: 12px;
+  margin-top: 16px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--accent);
 }
 
 .how dd {
-  margin: 2px 0 0;
-  color: var(--muted);
+  margin: 4px 0 0;
+  color: var(--dim);
 }
 
 .foot {
-  padding: 32px 0 48px;
+  margin-top: 40px;
+  padding: 20px 0 44px;
+  border-top: 1px solid var(--line);
   font-size: 12px;
-  color: var(--muted);
+  color: var(--faint);
+}
+
+.foot p {
+  margin: 0;
+  max-width: 60em;
+}
+
+.foot-links {
+  display: flex;
+  gap: 22px;
+  margin-top: 12px !important;
+  font-size: 13px;
 }
 
 @media (max-width: 640px) {
   .head {
-    padding-top: 24px;
+    padding-top: 16px;
   }
   .row {
     flex-direction: column-reverse;
@@ -747,11 +965,25 @@ canvas {
   .create {
     width: 100%;
   }
+  .frame {
+    padding: 6px;
+    border-radius: 14px;
+  }
+  .frame-tools {
+    right: 14px;
+    bottom: 14px;
+  }
   canvas {
     aspect-ratio: 4 / 5;
+    border-radius: 9px;
   }
   .stages {
-    font-size: 11.5px;
+    font-size: 11px;
+    letter-spacing: 0.02em;
+  }
+  .stages li {
+    padding: 5px 6px;
+    text-align: center;
   }
   .guide {
     font-size: 12px;
@@ -765,6 +997,7 @@ canvas {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+    animation: none !important;
   }
 }
 
@@ -786,31 +1019,8 @@ canvas {
 
 /* ---- このサイトについて ---- */
 
-.foot-links {
-  margin: 8px 0 0;
-}
-
-.foot a,
-.about a {
-  color: var(--machine);
-}
-
-.back {
-  display: inline-block;
-  margin-bottom: 14px;
-  font-size: 13px;
-  color: var(--muted);
-  text-decoration: none;
-}
-
-.back:hover {
-  color: var(--ink);
-  text-decoration: underline;
-}
-
 .about {
-  margin-top: 28px;
-  border-top: 1px solid var(--rule);
+  margin-top: 30px;
 }
 
 .about-list {
@@ -819,28 +1029,37 @@ canvas {
 }
 
 .about-list dt {
-  margin-top: 26px;
-  font-family: var(--hand);
-  font-weight: 600;
-  font-size: 18px;
+  margin-top: 30px;
+  color: var(--accent);
+}
+
+.about-list dt::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
 }
 
 .about-list dd {
-  margin: 4px 0 0;
-  color: var(--muted);
+  margin: 10px 0 0;
+  color: var(--dim);
+  line-height: 1.95;
 }
 
-/* 絵と同じ「機械の内側」の色で、理解の軌跡のような線の先に灯りをともす */
+/* lovenf.org への案内: スコープの縁の中で、理解の軌跡のような線の先に灯りをともす */
 .maker {
   position: relative;
-  margin-top: 44px;
+  margin-top: 48px;
   max-width: 40em;
   padding: 28px 28px 26px;
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--deep);
-  color: #d6def0;
-  box-shadow: 0 18px 40px -24px rgba(13, 20, 36, 0.6);
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: var(--screen);
+  box-shadow:
+    0 0 0 9px var(--bezel),
+    0 0 0 10px var(--line-strong),
+    0 30px 60px -30px rgba(0, 0, 0, 0.9);
+  margin-inline: 10px;
 }
 
 .maker-trace {
@@ -853,7 +1072,7 @@ canvas {
 
 .maker-trace path {
   fill: none;
-  stroke: #91a7ff;
+  stroke: var(--accent);
   stroke-width: 1.6;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
@@ -869,51 +1088,53 @@ canvas {
   height: 10px;
   border-radius: 50%;
   background: var(--lamp);
-  box-shadow: 0 0 10px 3px rgba(255, 244, 214, 0.55), 0 0 28px 8px rgba(145, 167, 255, 0.25);
+  box-shadow:
+    0 0 10px 3px rgba(255, 244, 214, 0.55),
+    0 0 28px 8px rgba(145, 167, 255, 0.25);
 }
 
 .maker-eyebrow {
-  position: relative;
   margin: 0;
-  font-size: 12px;
-  color: #93a0bd;
-  letter-spacing: 0.06em;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--dim);
 }
 
 .maker-text {
-  position: relative;
   margin: 10px 0 18px;
-  max-width: 28em;
+  max-width: 30em;
+  color: var(--ink);
 }
 
 .about .maker-link {
-  position: relative;
   display: inline-block;
-  font-family: var(--hand);
-  font-weight: 600;
-  font-size: 22px;
-  color: var(--lamp);
+  font-size: 18px;
+  color: var(--ink);
   text-decoration: none;
-  border-bottom: 1px solid rgba(255, 244, 214, 0.45);
+  padding: 6px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
 }
 
 .about .maker-link::after {
-  content: ' →';
-  font-family: var(--sans);
-  font-size: 0.8em;
+  content: ' ↗';
+  color: var(--accent);
 }
 
 .about .maker-link:hover {
-  border-bottom-color: var(--lamp);
-}
-
-.maker-link:focus-visible {
-  outline-color: var(--lamp);
+  border-color: var(--accent);
+  background: var(--accent-tint);
 }
 
 @media (max-width: 640px) {
   .maker {
     padding: 22px 20px;
+    border-radius: 14px;
+    margin-inline: 7px;
+    box-shadow:
+      0 0 0 6px var(--bezel),
+      0 0 0 7px var(--line-strong);
   }
   .maker-lamp {
     top: 21px;

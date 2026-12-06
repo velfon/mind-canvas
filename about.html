@@ -5,16 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>このサイトについて — mind-canvas</title>
     <meta name="description" content="mind-canvas は、書いた文章をブラウザの中のAIが読み、どう理解したかを一枚の絵にするサイトです。" />
-    <meta name="theme-color" content="#e3e6ea" />
+    <meta name="theme-color" content="#07080b" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101828'/%3E%3Cpath d='M6 22 C11 12 15 24 20 13 S26 10 27 9' fill='none' stroke='%2391a7ff' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='27' cy='9' r='2.6' fill='%23fff4d6'/%3E%3C/svg%3E" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Murecho:wght@400;500;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body class="about-page">
     <header class="head">
-      <a class="back" href="./">← mind-canvas にもどる</a>
+      <div class="topbar">
+        <p class="brand"><a class="brand-name" href="./">mind-canvas</a><span class="brand-tag">in-browser ai · nothing sent</span></p>
+        <nav class="nav" aria-label="サイト">
+          <a href="./">絵を創る</a>
+          <a class="home" href="https://lovenf.org/">lovenf<span>.org</span></a>
+        </nav>
+      </div>
       <h1>このサイトについて</h1>
       <p class="lede">mind-canvas は、書いた文章をブラウザの中のAIが読み、どう理解したかを一枚の絵にするサイトです。</p>
     </header>
@@ -41,7 +44,7 @@
         <span class="maker-lamp" aria-hidden="true"></span>
         <p class="maker-eyebrow" id="maker-title">つくった人のサイト</p>
         <p class="maker-text">mind-canvas は lovenf.org の作品のひとつです。lovenf.org には、ブラウザの中でその場で動く楽器や視覚化の作品が集まっています。</p>
-        <a class="maker-link" href="https://lovenf.org/">lovenf.org を見る</a>
+        <a class="maker-link" href="https://lovenf.org/"><span class="home">lovenf<span>.org</span></span> を見る</a>
       </aside>
     </main>
 
