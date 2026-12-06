@@ -421,7 +421,8 @@ for (const ex of EXAMPLES) {
     recount();
     run(ex);
   });
-  examples.append(b);
+  // 例文のボタンは、青空文庫の案内の前に並べる
+  examples.querySelector('.examples-more')!.before(b);
 }
 
 // 完成した絵を PNG で保存する(文字のない完成形を、画面より細かく描き直して保存する)

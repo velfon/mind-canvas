@@ -175,6 +175,7 @@ export class Painter {
     this.glowing = new Set(byShift.slice(0, 300).map(([, i]) => i));
     this.particles = [];
     this.particleSize = '';
+    this.viewCache = null;
     this.drawn = 0;
     this.stage = -1;
     this.actx.clearRect(0, 0, this.W, this.H);
@@ -209,19 +210,43 @@ export class Painter {
     return { scale, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 + top / 2 / scale };
   }
 
+  /** 毎フレーム計算し直さないよう、絵と画面の大きさが同じあいだは同じ視野を使う */
+  private viewCache: { key: string; full: View; traj: View } | null = null;
+
   private views() {
     const r = this.reading!;
-    const pad = Math.max(36, Math.min(this.W, this.H) * 0.09);
-    const full = this.fit([...r.points.map((p) => p.pos), ...r.points.map((p) => p.understand), ...r.anchors.map((a) => a.pos)], pad);
+    const key = `${this.W}x${this.H}:${this.stripPos.length}:${this.stripFont}`;
+    if (this.viewCache?.key === key) return this.viewCache;
+    // 余白は名前を置くために取るが、長い文章(200 トークン以上)では絵を画面いっぱいに広げるため、少しずつ狭くする
+    // (完成した絵からは名前が消えるので、余白は要らなくなる)
+    const wide = clamp01((r.points.length - 200) / 1800);
+    const pad = Math.max(lerp(36, 14, wide), Math.min(this.W, this.H) * lerp(0.09, 0.035, wide));
+    // 全体の視野は、絵に見えるものに合わせる: 理解の軌跡、光らせる概念と思い浮かべた概念、いま読んでいる所。
+    // いま読んでいる所と理解は、点が多ければ両端の 1% ずつを外れ値として除く(数個の飛び離れた点のために全体が縮まないように)。
+    // 理解の読みはじめは数トークンだけの意味なので、落ち着いた先から遠く離れていることが多い(走れメロスの全文で確かめた)。
+    // 思い浮かべなかった概念は淡い点なので、画面の外に出てもよい
+    const lit = r.top.slice(0, r.lit);
+    const shown = r.anchors.filter((_, j) => lit.includes(j) || r.imagined.includes(j)).map((a) => a.pos);
+    const local = r.points.map((p) => p.pos);
+    const trimmed = (pts: XY[]): XY[] => {
+      if (pts.length < 200) return pts;
+      const xs = pts.map((p) => p[0]).sort((a, b) => a - b);
+      const ys = pts.map((p) => p[1]).sort((a, b) => a - b);
+      const at = (s: number[], q: number) => s[Math.floor(q * (s.length - 1))];
+      return [[at(xs, 0.01), at(ys, 0.01)], [at(xs, 0.99), at(ys, 0.99)]];
+    };
+    const understand = trimmed(r.points.map((p) => p.understand));
+    const full = this.fit([...trimmed(local), ...understand, ...shown], pad);
     // 「読む」の帯と重ならないよう、帯の高さだけ上を空ける
     const stripBottom = this.stripPos.length ? Math.min(this.stripPos[this.stripPos.length - 1][1], this.stripMax) + this.stripFont : 0;
-    const traj = this.fit([...r.points.map((p) => p.pos), ...r.points.map((p) => p.understand)], pad * 1.6, stripBottom);
+    const traj = this.fit([...trimmed(local), ...understand], pad * 1.6, stripBottom);
     // 寄りすぎると点の散らばりが誇張されるので、全体表示の3倍までに留める
     if (traj.scale > full.scale * 3) {
       traj.cy -= (stripBottom / 2) * (1 / traj.scale - 1 / (full.scale * 3));
       traj.scale = full.scale * 3;
     }
-    return { full, traj };
+    this.viewCache = { key, full, traj };
+    return this.viewCache;
   }
 
   private toScreen(v: View, [x, y]: XY): XY {
@@ -858,21 +883,29 @@ export class Painter {
     // いま読んでいる所の軌跡: 意味の空間を巡った跡として細く残す
     const local = r.points.map((p) => this.toScreen(full, p.pos));
     for (let i = 1; i < n; i++) {
-      ctx.strokeStyle = rgb(r.points[i].color, 0.22 * thin, 0.1);
+      // 何万本もの線が重なって白く飛ばないよう、点の数の平方根に反比例して淡くする
+      ctx.strokeStyle = rgb(r.points[i].color, 0.22 * Math.max(0.04, Math.min(1, Math.sqrt(64 / n))), 0.1);
       ctx.lineWidth = 1;
       smooth(local, i);
     }
     r.points.forEach((p, i) => {
-      ctx.fillStyle = rgb(p.color, 0.6, 0.3);
+      // 点が何万もあると重なって白く飛ぶので、1000 点を超えたら点の数の平方根に反比例して淡くする
+      ctx.fillStyle = rgb(p.color, 0.6 * Math.max(0.15, Math.min(1, Math.sqrt(1000 / n))), 0.3);
       ctx.fillRect(local[i][0] - 0.8, local[i][1] - 0.8, 1.6, 1.6);
     });
     // 理解の軌跡: なめらかな発光する線として残す
     const u = r.points.map((p) => this.toScreen(full, p.understand));
+    // 長い文章の理解はほとんど同じ所に留まり、何千本もの線が重なって白く飛ぶ。そこで線は最大約1500点を
+    // 等間隔に選んで結び、点の数に応じて淡くする(理解はなめらかに動くので、間引いても形は変わらない)
+    const stride = Math.max(1, Math.ceil(n / 1500));
+    const pick = r.points.map((_, i) => i).filter((i) => i % stride === 0 || i === n - 1);
+    const us = pick.map((i) => u[i]);
+    const ua = Math.max(0.2, Math.min(1, Math.sqrt(64 / pick.length)));
     for (const [w, a] of [[7, 0.07], [3, 0.16], [1.2, 0.6]] as const) {
-      for (let i = 1; i < n; i++) {
-        ctx.strokeStyle = rgb(r.points[i].uColor, a * Math.max(thin, 0.35), 0.25);
+      for (let k = 1; k < us.length; k++) {
+        ctx.strokeStyle = rgb(r.points[pick[k]].uColor, a * ua, 0.25);
         ctx.lineWidth = w;
-        smooth(u, i);
+        smooth(us, k);
       }
     }
     ctx.globalCompositeOperation = 'source-over';

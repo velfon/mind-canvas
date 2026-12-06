@@ -73,19 +73,30 @@ function centerer(anchors: Float32Array[]) {
   return (v: Float32Array) => normalize(v.map((x, k) => x - mu[k]));
 }
 
-// 主成分分析。点の数が次元(384)より少なければグラム行列(点×点)、多ければ共分散行列(次元×次元)の
-// 固有ベクトルを冪乗法で求める。どちらも同じ主成分になり、計算量の小さい方を使う。
+// 主成分分析。fit の点の散らばりから主成分の方向を求め、rows をその方向へ射影した座標を返す。
+// 点の数が次元(384)より少なければグラム行列(点×点)、多ければ共分散行列(次元×次元)の固有ベクトルを
+// 冪乗法で求める。どちらも同じ主成分になり、計算量の小さい方を使う。
 // 初期値を固定し、符号も決まった規則(各点の座標で絶対値が最大のものを正)で揃えるので、同じ入力からは必ず同じ結果になる。
-function pca(rows: Float32Array[], k: number): number[][] {
-  const n = rows.length;
+function pca(rows: Float32Array[], k: number, fit: Float32Array[] = rows): number[][] {
   const D = rows[0].length;
-  const mean = new Float32Array(D);
-  for (const r of rows) for (let j = 0; j < D; j++) mean[j] += r[j] / n;
-  const X = rows.map((r) => r.map((x, j) => x - mean[j]));
-  return n > D ? pcaByCovariance(X, k) : pcaByGram(X, k);
+  const centered = (set: Float32Array[]) => {
+    const mean = new Float32Array(D);
+    for (const r of set) for (let j = 0; j < D; j++) mean[j] += r[j] / set.length;
+    return set.map((r) => r.map((x, j) => x - mean[j]));
+  };
+  const F = centered(fit);
+  const dirs = F.length > D ? directionsByCovariance(F, k) : directionsByGram(F, k);
+  const X = centered(rows);
+  return dirs.map((v) => {
+    let proj = X.map((x) => x.reduce((s, xi, i) => s + xi * v[i], 0));
+    let big = 0;
+    for (let i = 1; i < proj.length; i++) if (Math.abs(proj[i]) > Math.abs(proj[big])) big = i;
+    if (proj[big] < 0) proj = proj.map((x) => -x);
+    return proj;
+  });
 }
 
-function pcaByCovariance(X: Float32Array[], k: number): number[][] {
+function directionsByCovariance(X: Float32Array[], k: number): number[][] {
   const D = X[0].length;
   const C = Array.from({ length: D }, () => new Float64Array(D));
   for (const x of X)
@@ -96,7 +107,6 @@ function pcaByCovariance(X: Float32Array[], k: number): number[][] {
       for (let b = a; b < D; b++) row[b] += xa * x[b];
     }
   for (let a = 0; a < D; a++) for (let b = 0; b < a; b++) C[a][b] = C[b][a];
-  const coords: number[][] = [];
   const dirs: number[][] = [];
   for (let c = 0; c < k; c++) {
     let v = Array.from({ length: D }, (_, i) => 1 + Math.sin(i * 1.7 + c * 2.3));
@@ -110,23 +120,17 @@ function pcaByCovariance(X: Float32Array[], k: number): number[][] {
       v = w.map((x) => x / len);
     }
     dirs.push(v);
-    // 各点の座標 = 主成分の方向への射影
-    let proj = X.map((x) => x.reduce((s, xi, i) => s + xi * v[i], 0));
-    let big = 0;
-    for (let i = 1; i < proj.length; i++) if (Math.abs(proj[i]) > Math.abs(proj[big])) big = i;
-    if (proj[big] < 0) proj = proj.map((x) => -x);
-    coords.push(proj);
   }
-  return coords;
+  return dirs;
 }
 
-function pcaByGram(X: Float32Array[], k: number): number[][] {
+function directionsByGram(X: Float32Array[], k: number): number[][] {
   const n = X.length;
+  const D = X[0].length;
   const G = X.map((a) => X.map((b) => dot(a, b)));
   const comps: number[][] = [];
   for (let c = 0; c < k; c++) {
     let v = Array.from({ length: n }, (_, i) => 1 + Math.sin(i * 1.7 + c * 2.3));
-    let lambda = 0;
     for (let it = 0; it < 300; it++) {
       const w = G.map((row) => row.reduce((s, g, j) => s + g * v[j], 0));
       // 求め済みの成分を取り除く(デフレーション)
@@ -134,20 +138,50 @@ function pcaByGram(X: Float32Array[], k: number): number[][] {
         const p = w.reduce((s, x, i) => s + x * u[i], 0);
         for (let i = 0; i < n; i++) w[i] -= p * u[i];
       }
-      lambda = Math.sqrt(w.reduce((s, x) => s + x * x, 0)) || 1;
-      v = w.map((x) => x / lambda);
+      const len = Math.sqrt(w.reduce((s, x) => s + x * x, 0)) || 1;
+      v = w.map((x) => x / len);
     }
-    // 符号の向き: 絶対値が最大の成分を正にする
-    let big = 0;
-    for (let i = 1; i < n; i++) if (Math.abs(v[i]) > Math.abs(v[big])) big = i;
-    if (v[big] < 0) v = v.map((x) => -x);
     comps.push(v);
   }
-  // 各点の座標 = 固有ベクトル × √固有値。グラム行列から直接求めると点ごとの座標が得られる
+  // 点の空間での固有ベクトル u から、ベクトルの空間での方向 Xᵀu を作る
   return comps.map((u) => {
-    const Gu = G.map((row) => row.reduce((s, g, j) => s + g * u[j], 0));
-    const norm = Math.sqrt(u.reduce((s, x, i) => s + x * Gu[i], 0)) || 1;
-    return Gu.map((x) => x / norm);
+    const d = new Array<number>(D).fill(0);
+    X.forEach((x, i) => {
+      for (let j = 0; j < D; j++) d[j] += u[i] * x[j];
+    });
+    const len = Math.sqrt(d.reduce((s, x) => s + x * x, 0)) || 1;
+    return d.map((x) => x / len);
+  });
+}
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+
+/**
+ * 1つの軸の座標を、順序を保ったまま並べ直す。c の並びは [理解 n 個, いま読んでいる所 n 個, 概念]。
+ * いま読んでいる所の 1%〜99% を 0〜1 に揃えた線形の位置と、累積分布(その値より小さい点の割合)を beta の割合で混ぜる。
+ * 範囲の外の点は、線形の分だけ外へ伸ばす
+ */
+function spread(c: number[], n: number, beta: number): number[] {
+  if (beta <= 0) return c;
+  const xs = c.slice(n, 2 * n).sort((a, b) => a - b);
+  const at = (q: number) => xs[Math.floor(q * (n - 1))];
+  const lo = at(0.01);
+  const span = at(0.99) - lo || 1;
+  const cdf = (x: number) => {
+    if (x <= xs[0]) return 0;
+    if (x >= xs[n - 1]) return 1;
+    let a = 0;
+    let b = n - 1;
+    while (b - a > 1) {
+      const m = (a + b) >> 1;
+      if (xs[m] <= x) a = m;
+      else b = m;
+    }
+    return (a + (x - xs[a]) / (xs[b] - xs[a] || 1)) / (n - 1);
+  };
+  return c.map((x) => {
+    const outside = Math.min(0, x - xs[0]) + Math.max(0, x - xs[n - 1]);
+    return (1 - beta) * ((x - lo) / span) + beta * (0.01 + 0.98 * cdf(x) + outside / span);
   });
 }
 
@@ -199,8 +233,18 @@ export function read(
     return best;
   };
 
-  // 2次元の位置は第1・第2主成分、色は第1〜第3主成分を RGB に対応させる。理解・いま読んでいる所・概念を同じ空間に置く
-  const [c1, c2, c3] = pca([...P, ...Lc, ...A], 3);
+  // 2次元の位置は第1・第2主成分、色は第1〜第3主成分を RGB に対応させる。理解・いま読んでいる所・概念を同じ空間に置く。
+  // 主成分の方向は、「いま読んでいる所」と概念の、それぞれの組の中での散らばりから求め、理解はその面に射影する。
+  // 3つの組をそのまま混ぜると、長い文章では「理解」(長い区間の埋め込み)と「いま読んでいる所」(短い区間の埋め込み)の
+  // 組の違いが第1主成分を占め、文章の中身による動きが小さな塊に潰れてしまう(羅生門の全文で確かめた)。
+  // 理解の動きも方向に入れると、なめらかに漂う理解の軌跡が主成分を占め、やはり「いま読んでいる所」が塊になる
+  const own = (set: Float32Array[]) => {
+    const D = set[0].length;
+    const mean = new Float32Array(D);
+    for (const r of set) for (let j = 0; j < D; j++) mean[j] += r[j] / set.length;
+    return set.map((r) => r.map((x, j) => x - mean[j]));
+  };
+  const [c1, c2, c3] = pca([...P, ...Lc, ...A], 3, [...own(Lc), ...own(A)]);
   const range = (c: number[]) => {
     let lo = Infinity;
     let hi = -Infinity;
@@ -214,6 +258,11 @@ export function read(
   const r2 = range(c2);
   const r3 = range(c3);
   const colorAt = (i: number): Vec3 => [r1(c1[i]), r2(c2[i]), r3(c3[i])];
+  // 位置(色は変えない)。長い文章は点が一部に固まり、画面に大きな空きができるので、軸ごとに順序を保ったまま
+  // 混んだ所を広げ、空いた所を詰める(いま読んでいる所の分布の累積を混ぜる)。200 トークンから効き始め、
+  // 2000 トークンで最も強くなる。短い文章の形は変えない
+  const x1 = spread(c1, n, clamp01((n - 200) / 1800) * 0.8);
+  const x2 = spread(c2, n, clamp01((n - 200) / 1800) * 0.8);
 
   // 最初のトークンは何も無いところから理解が始まるので、最も大きく動いたものとして扱う
   const shifts = P.map((p, i) => (i === 0 ? 0 : 1 - dot(p, P[i - 1])));
@@ -222,9 +271,9 @@ export function read(
 
   const points: Point[] = P.map((p, i) => ({
     token: tokens[i],
-    pos: [c1[n + i], c2[n + i]],
+    pos: [x1[n + i], x2[n + i]],
     color: colorAt(n + i),
-    understand: [c1[i], c2[i]],
+    understand: [x1[i], x2[i]],
     uColor: colorAt(i),
     shift: shifts[i] / maxShift,
     nearest: nearestOf(Lc[i]),
@@ -239,7 +288,7 @@ export function read(
   });
   const anchors: Anchor[] = A.map((_, j) => {
     const i = 2 * n + j;
-    return { word: CONCEPTS[j], pos: [c1[i], c2[i]], color: colorAt(i), score: scores[j], dwell: dwell[j], first: first[j] };
+    return { word: CONCEPTS[j], pos: [x1[i], x2[i]], color: colorAt(i), score: scores[j], dwell: dwell[j], first: first[j] };
   });
 
   // 思い浮かべた概念: 長い文章ほど多く挙げる(18 トークンで約 8、128 で約 16、1000 以上で 28)。

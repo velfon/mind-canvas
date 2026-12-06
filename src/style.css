@@ -137,6 +137,18 @@ textarea:focus-visible {
   cursor: pointer;
 }
 
+.examples-more {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.examples-more a {
+  color: var(--machine);
+}
+
 .example:hover {
   border-color: var(--ink);
   background: var(--paper);
