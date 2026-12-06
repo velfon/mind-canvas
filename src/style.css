@@ -783,3 +783,140 @@ canvas {
     opacity: 1;
   }
 }
+
+/* ---- このサイトについて ---- */
+
+.foot-links {
+  margin: 8px 0 0;
+}
+
+.foot a,
+.about a {
+  color: var(--machine);
+}
+
+.back {
+  display: inline-block;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.back:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.about {
+  margin-top: 28px;
+  border-top: 1px solid var(--rule);
+}
+
+.about-list {
+  margin: 0;
+  max-width: 40em;
+}
+
+.about-list dt {
+  margin-top: 26px;
+  font-family: var(--hand);
+  font-weight: 600;
+  font-size: 18px;
+}
+
+.about-list dd {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+/* 絵と同じ「機械の内側」の色で、理解の軌跡のような線の先に灯りをともす */
+.maker {
+  position: relative;
+  margin-top: 44px;
+  max-width: 40em;
+  padding: 28px 28px 26px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--deep);
+  color: #d6def0;
+  box-shadow: 0 18px 40px -24px rgba(13, 20, 36, 0.6);
+}
+
+.maker-trace {
+  display: block;
+  width: 100%;
+  height: 48px;
+  margin: -6px 0 14px;
+  overflow: visible;
+}
+
+.maker-trace path {
+  fill: none;
+  stroke: #91a7ff;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.6;
+}
+
+/* 線の終わりの灯り(svg を横に伸ばしても丸いままにするため別の要素にする) */
+.maker-lamp {
+  position: absolute;
+  top: 27px;
+  right: calc(28px + (100% - 56px) * 20 / 600 - 5px);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--lamp);
+  box-shadow: 0 0 10px 3px rgba(255, 244, 214, 0.55), 0 0 28px 8px rgba(145, 167, 255, 0.25);
+}
+
+.maker-eyebrow {
+  position: relative;
+  margin: 0;
+  font-size: 12px;
+  color: #93a0bd;
+  letter-spacing: 0.06em;
+}
+
+.maker-text {
+  position: relative;
+  margin: 10px 0 18px;
+  max-width: 28em;
+}
+
+.about .maker-link {
+  position: relative;
+  display: inline-block;
+  font-family: var(--hand);
+  font-weight: 600;
+  font-size: 22px;
+  color: var(--lamp);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(255, 244, 214, 0.45);
+}
+
+.about .maker-link::after {
+  content: ' →';
+  font-family: var(--sans);
+  font-size: 0.8em;
+}
+
+.about .maker-link:hover {
+  border-bottom-color: var(--lamp);
+}
+
+.maker-link:focus-visible {
+  outline-color: var(--lamp);
+}
+
+@media (max-width: 640px) {
+  .maker {
+    padding: 22px 20px;
+  }
+  .maker-lamp {
+    top: 21px;
+    right: calc(20px + (100% - 40px) * 20 / 600 - 5px);
+  }
+}

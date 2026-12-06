@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>このサイトについて — mind-canvas</title>
+    <meta name="description" content="mind-canvas は、書いた文章をブラウザの中のAIが読み、どう理解したかを一枚の絵にするサイトです。" />
+    <meta name="theme-color" content="#e3e6ea" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101828'/%3E%3Cpath d='M6 22 C11 12 15 24 20 13 S26 10 27 9' fill='none' stroke='%2391a7ff' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='27' cy='9' r='2.6' fill='%23fff4d6'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Murecho:wght@400;500;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body class="about-page">
+    <header class="head">
+      <a class="back" href="./">← mind-canvas にもどる</a>
+      <h1>このサイトについて</h1>
+      <p class="lede">mind-canvas は、書いた文章をブラウザの中のAIが読み、どう理解したかを一枚の絵にするサイトです。</p>
+    </header>
+
+    <main class="about">
+      <dl class="about-list">
+        <dt>何を描いているか</dt>
+        <dd>描かれるのは、文章に書かれた物の姿ではありません。AIは言葉を「意味の空間」の中の位置として扱います。文章を先頭から読み進めるあいだに、AIの理解がその空間をどう動き、どんな概念を思い浮かべたかを、線と光と粒子で描いています。同じ文章・同じ設定からは、毎回同じ絵が生まれます。</dd>
+
+        <dt>書いた文章の扱い</dt>
+        <dd>AIはこの端末のブラウザの中で動きます。書いた文章はサーバーにもほかのどこにも送られず、保存もされません。最初に一度だけAIモデルをダウンロードします。ダウンロードしたモデルはブラウザに残り、次からはすぐに使えます。</dd>
+
+        <dt>使っているもの</dt>
+        <dd>AIモデルは多言語の文章埋め込みモデル multilingual-e5-small で、Transformers.js を使ってブラウザの中で動かしています。絵に出てくる382の概念語は、<a href="https://www.aozora.gr.jp/" target="_blank" rel="noopener">青空文庫</a>の小説などで試し、どの文章でもほとんど選ばれない語や、意味が重なりすぎる語を外して選びました。</dd>
+
+        <dt>AIの読み方について</dt>
+        <dd>絵はAIが文章をどう扱ったかを映したもので、正しい読み方や文章の良し悪しを示すものではありません。人には自然に思える概念が選ばれないことも、思いがけない概念が光ることもあります。そのずれも含めて、AIの読み方として眺めてみてください。</dd>
+      </dl>
+
+      <aside class="maker" aria-labelledby="maker-title">
+        <svg class="maker-trace" viewBox="0 0 600 64" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <path d="M0 50 C70 22 120 58 190 38 S300 8 360 30 S470 50 520 22 S566 12 580 14" />
+        </svg>
+        <span class="maker-lamp" aria-hidden="true"></span>
+        <p class="maker-eyebrow" id="maker-title">つくった人のサイト</p>
+        <p class="maker-text">mind-canvas は lovenf.org の作品のひとつです。lovenf.org には、ブラウザの中でその場で動く楽器や視覚化の作品が集まっています。</p>
+        <a class="maker-link" href="https://lovenf.org/">lovenf.org を見る</a>
+      </aside>
+    </main>
+
+    <footer class="foot">
+      <p><a href="./">mind-canvas にもどる</a></p>
+    </footer>
+  </body>
+</html>
