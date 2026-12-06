@@ -28,6 +28,7 @@ const guide = $('guide');
 const frame = $('frame');
 const full = $<HTMLButtonElement>('fullscreen');
 const save = $<HTMLButtonElement>('save');
+const labels = $<HTMLButtonElement>('labels');
 const models = $('models');
 const modelAction = $<HTMLButtonElement>('model-action');
 const modelNote = $('model-note');
@@ -45,8 +46,9 @@ let played = false;
 const painter = new Painter(canvas, (s) => showStage(s));
 
 function showStage(s: Stage) {
-  // 保存できるのは、絵が完成してから
+  // 保存と文字の出し入れができるのは、絵が完成してから
   save.hidden = s !== 4;
+  labels.hidden = s !== 4;
   stages.forEach((li, i) => {
     li.classList.toggle('done', i < s);
     li.classList.toggle('now', i === s);
@@ -437,6 +439,13 @@ document.addEventListener('keydown', (e) => {
     examplesBox.querySelector('summary')!.focus();
   }
 });
+
+// 完成した絵の文字(概念の名前と軸の名前)は最後に消えるが、あとから自由に出し入れできる
+painter.onLabels = (shown) => {
+  labels.textContent = shown ? '文字を消す' : '文字を表示';
+  labels.setAttribute('aria-pressed', String(shown));
+};
+labels.addEventListener('click', () => painter.setLabels(!painter.labelsShown));
 
 // 完成した絵を PNG で保存する(文字のない完成形を、画面より細かく描き直して保存する)
 save.addEventListener('click', async () => {

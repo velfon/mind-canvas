@@ -84,6 +84,16 @@ export class Painter {
   private particleSize = '';
   /** 最後に描いた待ち画面の内容(大きさが変わったら描き直す) */
   private idleArgs: [string | undefined, number | undefined] = [undefined, undefined];
+  /** 完成した絵の、文字のない状態の写しと、その上に名前を描く処理(完成後に文字を出し入れするのに使う) */
+  private labelBase: HTMLCanvasElement | null = null;
+  private labelDraw: (() => void)[] = [];
+  /** いま描いている文字の濃さ(0〜1)と、文字を出しておくかどうか */
+  private labelAlpha = 0;
+  private labelsOn = false;
+  /** 動きを減らす設定のときは、文字の出し入れも一瞬で切り替える */
+  private instant = false;
+  /** 文字を出しておくかどうかが変わったときに呼ぶ(画面のボタンの表示を合わせる) */
+  onLabels: (shown: boolean) => void = () => {};
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -114,7 +124,7 @@ export class Painter {
     if (!this.reading) return this.idle(...this.idleArgs);
     // 大きさが変わったら、進行中なら位置を測り直し、完成後なら完成形を描き直す
     this.layoutStrip();
-    if (this.stage === 4) this.finish();
+    if (this.stage === 4) this.finish('keep');
     else if (this.stage === 3) {
       this.prepareParticles();
       this.drawn = 0;
@@ -168,6 +178,10 @@ export class Painter {
   play(reading: Reading, seed: number, instant: boolean) {
     cancelAnimationFrame(this.raf);
     this.reading = reading;
+    this.instant = instant;
+    this.labelsOn = false;
+    this.labelAlpha = 0;
+    this.labelBase = null;
     this.seed = seed;
     this.tl = timeline(reading.points.length);
     const byShift = reading.points.map((p, i) => [p.shift, i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
@@ -180,7 +194,7 @@ export class Painter {
     this.stage = -1;
     this.actx.clearRect(0, 0, this.W, this.H);
     this.layoutStrip();
-    if (instant) return this.finish();
+    if (instant) return this.finish('keep');
     this.start = performance.now();
     const loop = (now: number) => {
       if (this.frame(now - this.start)) this.raf = requestAnimationFrame(loop);
@@ -319,7 +333,7 @@ export class Painter {
     const t4 = t3 - tl.d3; // 絵として定着
     this.setStage(t4 >= 0 ? 3 : t3 >= 0 ? 2 : t2 >= 0 ? 1 : 0);
     if (t4 >= tl.d4) {
-      this.finish(true);
+      this.finish('fade');
       return false;
     }
 
@@ -843,21 +857,35 @@ export class Painter {
     this.actx.setTransform(scale, 0, 0, scale, 0, 0);
     this.drawn = 0;
     try {
-      this.finish();
+      this.finish('plain');
     } finally {
       Object.assign(this, keep);
-      // 画面の粒子の絵はそのまま残っている。文字が消えている途中でも、文字のない完成形に描き直す
+      // 画面の粒子の絵はそのまま残っている。文字が消えている途中なら、消し終えた形に描き直す
       this.drawn = this.particles.length;
-      this.finish();
+      this.finish('keep');
     }
     return new Promise((resolve) => out.toBlob(resolve, 'image/png'));
   }
 
+  /** 文字を出しているか */
+  get labelsShown(): boolean {
+    return this.labelsOn;
+  }
+
+  /** 完成した絵の上に、概念の名前と軸の名前を出す・消す */
+  setLabels(on: boolean) {
+    if (!this.finished || !this.labelBase) return;
+    this.labelsOn = on;
+    this.onLabels(on);
+    this.fadeLabels(on ? 1 : 0, 0, this.instant ? 0 : 350);
+  }
+
   /**
    * 完成形を描く(アニメーションの最後、画面の大きさが変わったとき、動きを減らす設定のとき)。
-   * 完成した絵には文字を残さない。fade のときは、概念の名前と軸の名前をしばらく見せてから消していく
+   * 完成した絵には文字を残さない。fade のときは、概念の名前と軸の名前をしばらく見せてから消していく。
+   * keep のときは、利用者が文字を出していればそのまま出す。plain は保存用で、文字を描かない
    */
-  private finish(fade = false) {
+  private finish(mode: 'fade' | 'keep' | 'plain' = 'keep') {
     cancelAnimationFrame(this.raf);
     const r = this.reading!;
     this.setStage(4);
@@ -918,25 +946,59 @@ export class Painter {
       ctx.fill();
     });
     const labels = this.drawAnchorsStatic(full);
-    if (!fade) return;
-    // 文字のない絵を取っておき、その上に文字を重ねて少しずつ薄くする
+    if (mode === 'plain') return;
+    // 文字のない絵を取っておき、文字はその上に重ねて描く(あとから出し入れできるように)
     const base = document.createElement('canvas');
     base.width = this.canvas.width;
     base.height = this.canvas.height;
     base.getContext('2d')!.drawImage(this.canvas, 0, 0);
+    this.labelBase = base;
+    this.labelDraw = labels;
+    if (mode === 'keep') {
+      this.labelAlpha = this.labelsOn ? 1 : 0;
+      this.renderLabels(this.labelAlpha);
+      return;
+    }
+    // 名前をしばらく見せてから消していく。消し始めたら、文字は「消した」状態とみなす
+    this.labelsOn = true;
+    this.onLabels(true);
+    this.labelAlpha = 1;
+    this.fadeLabels(0, LABEL_HOLD, LABEL_FADE, () => {
+      this.labelsOn = false;
+      this.onLabels(false);
+    });
+  }
+
+  /** 文字のない絵の上に、濃さ a で文字を重ねる */
+  private renderLabels(a: number) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.labelBase!, 0, 0);
+    ctx.restore();
+    if (a <= 0) return;
+    ctx.globalAlpha = a;
+    this.labelDraw.forEach((draw) => draw());
+    ctx.globalAlpha = 1;
+    this.axisText(0.4 * a);
+  }
+
+  /** 文字の濃さを、delay ミリ秒待ってから duration ミリ秒かけて target にする。待ち終えたら onStart を呼ぶ */
+  private fadeLabels(target: number, delay: number, duration: number, onStart?: () => void) {
+    cancelAnimationFrame(this.raf);
+    const from = this.labelAlpha;
     const start = performance.now();
+    let started = false;
     const step = (now: number) => {
-      const a = 1 - ease(clamp01((now - start - LABEL_HOLD) / LABEL_FADE));
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(base, 0, 0);
-      ctx.restore();
-      if (a <= 0) return;
-      ctx.globalAlpha = a;
-      labels.forEach((draw) => draw());
-      ctx.globalAlpha = 1;
-      this.axisText(0.4 * a);
-      this.raf = requestAnimationFrame(step);
+      const t = now - start - delay;
+      if (t >= 0 && !started) {
+        started = true;
+        onStart?.();
+      }
+      const k = duration > 0 ? ease(clamp01(t / duration)) : t >= 0 ? 1 : 0;
+      this.labelAlpha = from + (target - from) * k;
+      this.renderLabels(this.labelAlpha);
+      if (t < duration) this.raf = requestAnimationFrame(step);
     };
     step(start);
   }
