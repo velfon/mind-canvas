@@ -8,8 +8,11 @@ import { modelCache } from './store';
 import { candidates, type Candidate } from './words';
 
 const MODEL_ID = 'Xenova/multilingual-e5-small';
-// 1回の推論でまとめる量(系列の数 × いちばん長い系列の長さ)。大きいほど速いが、注意機構の中間結果がメモリを食う
+// 1回の推論でまとめる量(系列の数 × いちばん長い系列の長さ)。大きいほど速いが、注意機構の中間結果がメモリを食う。
+// スマホ(lite)では、512 トークンの系列で注意機構の中間結果が約100MB → 約25MB になるよう 1/4 にする
 const BATCH_BUDGET = 4096;
+const LITE_BATCH_BUDGET = 1024;
+let budget = BATCH_BUDGET;
 
 env.allowLocalModels = false;
 // 大きなモデル(fp32)も保存できるキャッシュを使う(store.ts)
@@ -46,6 +49,8 @@ const post = (msg: FromWorker, transfer: Transferable[] = []) => self.postMessag
 const files = new Map<string, { loaded: number; total: number }>();
 const EXPECTED: Record<Dtype, number> = { q8: 118e6, fp16: 235e6, fp32: 470e6 };
 function onProgress(p: { status: string; file?: string; loaded?: number; total?: number }) {
+  // モデル本体を落とし終えたら、展開(推論の準備)が始まる。端末によっては数十秒かかるので、止まって見えないよう伝える
+  if (p.status === 'done' && p.file?.endsWith('.onnx')) post({ type: 'preparing', step: 'session', done: 0, total: 0 });
   if (p.status !== 'progress' || !p.file || !p.total) return;
   if (p.file.endsWith('.onnx')) files.delete('model');
   files.set(p.file, { loaded: p.loaded ?? 0, total: p.total });
@@ -71,7 +76,28 @@ async function webgpu(): Promise<'none' | 'f32' | 'f16'> {
   }
 }
 
-async function load(dtype: Dtype) {
+// スマホ(lite)向けの設定。最初のモデルを読み込む前に一度だけ行う(推論エンジンの初期化後は変えられない)
+let liteApplied = false;
+function applyLite() {
+  if (liteApplied) return;
+  liteApplied = true;
+  budget = LITE_BATCH_BUDGET;
+  const wasm = env.backends.onnx.wasm as { numThreads?: number; wasmPaths?: unknown } | undefined;
+  const version = (env.backends.onnx as { versions?: { web?: string } }).versions?.web;
+  if (!wasm) return;
+  // スレッドは使わない(このサイトは cross-origin isolated ではないので、もともと1本で動く。念のため明示する)
+  wasm.numThreads = 1;
+  // Transformers.js は WebGPU のある端末(iOS 26 の Safari など)で、WebGPU 用の大きな推論エンジン(asyncify 版・約27MB)を選ぶ。
+  // WebAssembly だけで動かすなら通常版(約14MB)で足りる(Transformers.js も WebGPU の無い古い Safari ではこちらを使う)。
+  // ダウンロードと、ブラウザがそれを機械語に変換する間のメモリを減らせる
+  if (version) {
+    const base = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${version}/dist/`;
+    wasm.wasmPaths = { mjs: `${base}ort-wasm-simd-threaded.mjs`, wasm: `${base}ort-wasm-simd-threaded.wasm` };
+  }
+}
+
+async function load(dtype: Dtype, lite: boolean) {
+  if (lite) applyLite();
   files.clear();
   files.set('model', { loaded: 0, total: EXPECTED[dtype] });
   if (!tokenizer) {
@@ -79,14 +105,21 @@ async function load(dtype: Dtype) {
     queryIds = ids(tokenizer('query:', { add_special_tokens: false }).input_ids as Tensor);
     if (queryIds.length + 2 > OVERHEAD) throw new Error(`"query:" が想定より長い(${queryIds.length} トークン)`);
   }
-  const gpu = await webgpu();
+  // スマホでは WebGPU を調べもしない(アダプタを作るだけで GPU 側のメモリを使う)
+  const gpu = lite ? 'none' : await webgpu();
   if (dtype === 'fp16' && gpu !== 'f16') throw new Error('この端末の WebGPU は半精度(f16)の計算に対応していないので、fp16 のモデルは使えません');
   await model?.dispose();
   model = undefined;
-  // WebGPU があれば使う。fp16 は WebGPU 専用。q8 は WebGPU でも WebAssembly でもほぼ同じ速さ(Apple M1 で実測)
+  anchors = [];
+  references = [];
+  // WebGPU があれば使う。fp16 は WebGPU 専用。q8 は WebGPU でも WebAssembly でもほぼ同じ速さ(Apple M1 で実測)。
+  // スマホは WebGPU を使わない。WebGPU のメモリもタブの上限に数えられ、q8 の 8bit 演算の一部は WebGPU で動かずに CPU と行き来するので、
+  // WebAssembly だけより多くのメモリを使う。メモリが尽きるとブラウザはタブごと落とすので、例外を捕まえて切り替えることもできない
   let device: Device = gpu === 'none' ? 'wasm' : 'webgpu';
+  // スマホでは推論エンジンのメモリの貯め置き(arena)を切る。WebAssembly のメモリは一度増えると縮まないので、ピークを抑える
+  const session_options = lite ? { enableCpuMemArena: false } : undefined;
   try {
-    model = await AutoModel.from_pretrained(MODEL_ID, { device, dtype, progress_callback: onProgress });
+    model = await AutoModel.from_pretrained(MODEL_ID, { device, dtype, progress_callback: onProgress, session_options });
     // WebGPU は読み込めても実行で失敗することがあるので、一度動かして確かめる
     await embedFixed();
   } catch (err) {
@@ -95,16 +128,28 @@ async function load(dtype: Dtype) {
     device = 'wasm';
     files.clear();
     files.set('model', { loaded: 0, total: EXPECTED[dtype] });
-    model = await AutoModel.from_pretrained(MODEL_ID, { device, dtype, progress_callback: onProgress });
+    model = await AutoModel.from_pretrained(MODEL_ID, { device, dtype, progress_callback: onProgress, session_options });
     await embedFixed();
   }
   post({ type: 'ready', device, dtype });
 }
 
-// 概念語と参照文は文章によらないので、読み込み時に一度だけ埋め込む
+// 概念語と参照文は文章によらないので、読み込み時に一度だけ埋め込む。
+// スマホ(lite)は遅いうえ、一度にまとめるほど中間結果のメモリが増えるので、64 個ずつ埋め込んで進み具合を伝える。
+// パソコンは従来どおり一度に埋め込む(q8 は一緒に推論する系列によって値がわずかに変わるので、絵を変えないように)
 async function embedFixed() {
-  anchors = await embed(CONCEPTS.map((c) => encode(textIds(c).ids)));
-  references = await embed(REFERENCES.map((r) => encode(textIds(r).ids)));
+  const step = budget === LITE_BATCH_BUDGET ? 64 : Infinity;
+  const embedAll = async (texts: readonly string[], from: number, total: number) => {
+    const vecs: Float32Array[] = [];
+    for (let i = 0; i < texts.length; i += step) {
+      post({ type: 'preparing', step: 'concepts', done: from + i, total });
+      vecs.push(...(await embed(texts.slice(i, i + step).map((t) => encode(textIds(t).ids)))));
+    }
+    return vecs;
+  };
+  const total = CONCEPTS.length + REFERENCES.length;
+  anchors = await embedAll(CONCEPTS, 0, total);
+  references = await embedAll(REFERENCES, CONCEPTS.length, total);
   taughtVecs.clear();
   last = null;
 }
@@ -171,6 +216,8 @@ async function embed(seqs: number[][]): Promise<Float32Array[]> {
   const h = out.last_hidden_state as Tensor;
   const D = h.dims[2];
   const data = h.data as Float32Array;
+  // 出力は使い終えたらすぐ手放す(WebGPU では GPU のメモリを持っている)
+  const release = () => Object.values(out).forEach((t) => (t as Tensor).dispose?.());
   const result: Float32Array[] = [];
   for (let b = 0; b < B; b++) {
     const v = new Float32Array(D);
@@ -190,6 +237,7 @@ async function embed(seqs: number[][]): Promise<Float32Array[]> {
     for (let k = 0; k < D; k++) v[k] /= norm;
     result.push(v);
   }
+  release();
   return result;
 }
 
@@ -237,7 +285,7 @@ async function analyze(text: string, maxTokens: number, taught: Taught[]) {
   for (let i = 0; i < seqs.length; ) {
     let j = i + 1;
     let L = seqs[i].length;
-    while (j < seqs.length && j !== n && (j - i + 1) * Math.max(L, seqs[j].length) <= BATCH_BUDGET) L = Math.max(L, seqs[j++].length);
+    while (j < seqs.length && j !== n && (j - i + 1) * Math.max(L, seqs[j].length) <= budget) L = Math.max(L, seqs[j++].length);
     vecs.push(...(await embed(seqs.slice(i, j))));
     for (let k = i; k < j; k++) cost += costs[k];
     i = j;
@@ -284,7 +332,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
 
 async function handle(m: ToWorker) {
   try {
-    if (m.type === 'load') await load(m.dtype);
+    if (m.type === 'load') await load(m.dtype, m.lite);
     else if (m.type === 'redraw') await paint(m.taught, true);
     else if (m.type === 'learn') {
       const [v] = await embedWords([m.word]);

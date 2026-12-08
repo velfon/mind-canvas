@@ -20,6 +20,7 @@ const caption = $('caption');
 const drift = $('drift');
 const canvas = $<HTMLCanvasElement>('canvas');
 const cancel = $<HTMLButtonElement>('cancel');
+const retry = $<HTMLButtonElement>('retry');
 const limitInput = $<HTMLInputElement>('limit');
 const limitSummary = $('limit-summary');
 const presets = $('presets');
@@ -144,9 +145,22 @@ const MODELS: ModelInfo[] = [
 ];
 const modelOf = (d: Dtype) => MODELS.find((m) => m.dtype === d)!;
 
-const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-let state: 'loading' | 'ready' | 'busy' | 'failed' = 'loading';
-let device: Device = 'gpu' in navigator ? 'webgpu' : 'wasm';
+// スマホ(iPhone・iPad・Android)とメモリの少ない端末。WebGPU を使わず、WebAssembly だけで省メモリに動かす。
+// メモリが尽きるとブラウザはタブごと落とす(例外にならない)ので、落ちやすい動かし方を最初から避ける。
+// ?lite=1 / ?lite=0 を付けると、どの端末でも切り替えて試せる
+const lite = (() => {
+  const q = new URLSearchParams(location.search).get('lite');
+  if (q === '1' || q === '0') return q === '1';
+  const ua = navigator.userAgent;
+  const ipad = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  return /iPhone|iPad|iPod|Android/.test(ua) || ipad || (memory !== undefined && memory <= 4);
+})();
+
+let worker: Worker;
+// 'idle': スマホで、まだモデルを読み込みはじめていない(文章を書きはじめたら読み込む)
+let state: 'idle' | 'loading' | 'ready' | 'busy' | 'failed' = lite ? 'idle' : 'loading';
+let device: Device = !lite && 'gpu' in navigator ? 'webgpu' : 'wasm';
 let active: Dtype | null = null;
 let loadingDtype: Dtype = 'q8';
 let selected: Dtype = 'q8';
@@ -155,6 +169,7 @@ let warm = false;
 const cached = new Set<Dtype>();
 
 async function detectGpu() {
+  if (lite) return 'none';
   const g = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<{ features: Set<string> } | null> } }).gpu;
   if (!g) return 'none';
   try {
@@ -172,7 +187,8 @@ async function detectCached() {
   MODELS.forEach((m, i) => found[i] && cached.add(m.dtype));
 }
 
-const usable = (d: Dtype) => d !== 'fp16' || gpu === 'f16';
+// fp32(470MB)はスマホのメモリに収まらない
+const usable = (d: Dtype) => (d === 'fp16' ? gpu === 'f16' : d !== 'fp32' || !lite);
 // WebGPU があれば、どのモデルも WebGPU で動かす(worker と同じ決め方)
 const deviceFor = (_d: Dtype): Device => (gpu === 'none' ? 'wasm' : 'webgpu');
 
@@ -208,16 +224,75 @@ function renderModels() {
     modelAction.textContent = cached.has(selected) ? `${m.name} に切り替える` : `${m.name} をダウンロードして切り替える(${m.size})`;
     modelAction.disabled = state === 'busy';
   }
-  modelNote.textContent = state === 'busy' ? '読んでいる間はモデルを切り替えられません。' : '';
+  modelNote.textContent = state === 'busy' ? '読んでいる間はモデルを切り替えられません。' : lite ? 'この端末ではメモリを節約するため、WebGPU を使わず WebAssembly で動かします。fp32 は大きすぎるので使えません。' : '';
+}
+
+// 読み込みの途中でタブが落ちると(スマホのメモリ不足など)、ページが開き直されて同じ読み込みを繰り返し、また落ちる。
+// 読み込みの間だけ印を残し、次に開いたときに印が残っていたら、自動では読み込まずに知らせる。
+// ふつうにページを離れたとき(pagehide)は印を消すので、残るのはタブが落ちたときと、ブラウザごと閉じたときだけ
+const LOADING_KEY = 'mind-canvas:loading';
+const markLoading = (d: Dtype | null) => (d ? localStorage.setItem(LOADING_KEY, d) : localStorage.removeItem(LOADING_KEY));
+addEventListener('pagehide', () => markLoading(null));
+addEventListener('pageshow', (e) => e.persisted && state === 'loading' && markLoading(loadingDtype));
+
+// 読み込み中に何も届かない時間が続いたら、再試行できるようにする(ダウンロードが止まったときなど)
+let lastHeard = 0;
+let phase: 'download' | 'prepare' = 'download';
+const STALL_MS = 30000;
+setInterval(() => {
+  if (state !== 'loading' || phase !== 'download' || !retry.hidden || performance.now() - lastHeard < STALL_MS) return;
+  status.textContent += ' — 30秒以上進んでいません。通信が途切れたかもしれません。';
+  retry.hidden = false;
+}, 5000);
+
+function startWorker() {
+  worker?.terminate();
+  worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = onMessage;
+  // Worker が読み込めない・例外で止まったとき(onmessage の error では届かない失敗)
+  worker.onerror = (e) => {
+    e.preventDefault();
+    fail(`AIの処理が止まりました${e.message ? `(${e.message})` : ''}。`);
+  };
+  active = null;
 }
 
 function loadModel(d: Dtype) {
   state = 'loading';
   loadingDtype = d;
+  phase = 'download';
+  lastHeard = performance.now();
+  retry.hidden = true;
+  markLoading(d);
   busy(false);
   setStatus(`AIモデル ${modelOf(d).name} を準備しています…`, 0, true);
   renderModels();
-  worker.postMessage({ type: 'load', dtype: d });
+  worker.postMessage({ type: 'load', dtype: d, lite });
+}
+
+// 準備できなかったとき。落ちずに理由を出し、「もう一度試す」を出す
+function fail(message: string) {
+  state = 'failed';
+  queued = null;
+  markLoading(null);
+  const hint = lite ? 'メモリが足りない場合は、ほかのタブやアプリを閉じてから試してください。' : '';
+  setStatus(`${message}${hint}`);
+  retry.hidden = false;
+  busy(false);
+  renderModels();
+}
+
+// 「もう一度試す」: Worker を作り直して(前の試みのメモリを手放して)、q8 から準備しなおす
+retry.addEventListener('click', () => {
+  startWorker();
+  selected = 'q8';
+  loadModel('q8');
+});
+
+// スマホでは、モデルの準備を始める前に押された「絵を創る」の文章を覚えておき、準備ができたら読む
+let queued: string | null = null;
+function prepare() {
+  if (state === 'idle') loadModel(selected);
 }
 
 modelAction.addEventListener('click', () => loadModel(selected));
@@ -309,6 +384,8 @@ function recount() {
   clearTimeout(countTimer);
   countTimer = window.setTimeout(() => worker.postMessage({ type: 'count', text: t }), 150);
 }
+// スマホでは、文章の枠に触れたときにモデルの準備を始める
+text.addEventListener('focus', prepare);
 text.addEventListener('input', () => {
   exact = false;
   recount();
@@ -330,7 +407,7 @@ function setStatus(msg: string, progress?: number, loading = false) {
 
 // 「絵を創る」は、AIの準備ができるまで押せない見た目にする
 function busy(on: boolean) {
-  const ready = state === 'ready';
+  const ready = state === 'ready' || state === 'idle';
   create.disabled = !ready;
   create.textContent = state === 'loading' ? 'AIを準備中…' : state === 'busy' ? '読んでいます…' : state === 'failed' ? '準備できませんでした' : '絵を創る';
   create.classList.toggle('waiting', state === 'loading');
@@ -339,14 +416,24 @@ function busy(on: boolean) {
   renderNotice();
 }
 
-worker.onmessage = (e: MessageEvent<FromWorker>) => {
+function onMessage(e: MessageEvent<FromWorker>) {
   const m = e.data;
+  lastHeard = performance.now();
   if (m.type === 'progress') {
+    if (phase !== 'download') return;
     const name = modelOf(loadingDtype).name;
     // ダウンロード済みのモデルも、ブラウザの保存場所から読み込む間は同じ進み具合が届く
     const verb = cached.has(loadingDtype) ? 'この端末から読み込んでいます' : 'ダウンロードしています';
     setStatus(`AIモデル ${name} を${verb} ${Math.floor((m.loaded / m.total) * 100)}%(${mb(m.loaded)} / ${mb(m.total)} MB)。終わるまで「絵を創る」は押せません。`, m.loaded / m.total, true);
+  } else if (m.type === 'preparing') {
+    // ダウンロードの後も、展開と概念語の準備に時間がかかる(スマホでは数十秒)。100% のまま止まって見えないように段階を出す
+    phase = 'prepare';
+    retry.hidden = true;
+    if (m.step === 'session') setStatus(`AIモデル ${modelOf(loadingDtype).name} を展開しています…(端末によっては1分ほどかかります)`, 1, true);
+    else setStatus(`AIが概念語を覚えています ${m.done} / ${m.total} 語…`, m.done / m.total, true);
   } else if (m.type === 'ready') {
+    markLoading(null);
+    retry.hidden = true;
     state = 'ready';
     device = m.device;
     active = m.dtype;
@@ -361,6 +448,11 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     if (!played) painter.idle();
     renderModels();
     recount();
+    if (queued) {
+      const t = queued;
+      queued = null;
+      run(t);
+    }
   } else if (m.type === 'count') {
     if (m.text !== text.value) return;
     textTokens = m.tokens;
@@ -419,11 +511,15 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     show(m.reading, m.ms, m.read, m.tokens);
   } else {
     if (m.during === 'load') {
-      // 切り替えに失敗したら、それまでのモデルに戻す(最初の読み込みの失敗は、再読み込みを促す)
-      state = active ? 'ready' : 'failed';
-      selected = active ?? selected;
-      setStatus(active ? `${modelOf(loadingDtype).name} を準備できませんでした: ${m.message}。${modelOf(active).name} のまま使えます。` : `AIを準備できませんでした: ${m.message}。ページを再読み込みしてもう一度試してください。`);
-      if (active) loadModel(active);
+      // 切り替えに失敗したら、それまでのモデルに戻す(最初の読み込みの失敗は、「もう一度試す」を出す)
+      // 通信の失敗は、ブラウザによって「Failed to fetch」(Chrome)・「Load failed」(Safari)などになる
+      const network = /fetch|load failed|network/i.test(m.message) ? 'AIモデルをダウンロードできませんでした。通信状態を確かめてください' : '';
+      if (!active) return fail(`${network || 'AIを準備できませんでした'}(${m.message})。`);
+      state = 'ready';
+      selected = active;
+      markLoading(null);
+      setStatus(`${modelOf(loadingDtype).name} を準備できませんでした: ${m.message}。${modelOf(active).name} のまま使えます。`);
+      loadModel(active);
     } else {
       state = 'ready';
       setStatus(`AIが読めませんでした: ${m.message}`);
@@ -431,7 +527,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     busy(false);
     renderModels();
   }
-};
+}
 
 function show(reading: Reading, ms: number, read: number, total: number) {
   const paragraphs = explain(reading, {
@@ -456,10 +552,15 @@ function show(reading: Reading, ms: number, read: number, total: number) {
 let lastText = '';
 function run(value: string) {
   const t = value.trim();
-  if (state !== 'ready') return;
+  if (state !== 'ready' && state !== 'idle') return;
   if (!t) {
     setStatus('文章を書いてから「絵を創る」を押してください。');
     text.focus();
+    return;
+  }
+  if (state === 'idle') {
+    queued = t;
+    prepare();
     return;
   }
   state = 'busy';
@@ -670,17 +771,30 @@ forgetButton.addEventListener('click', () => {
 vocab.onChange = renderPainter;
 renderPainter();
 
+startWorker();
 setLimit(limit);
 busy(false);
 
-// 画面を開いたらすぐにモデルのダウンロードを始める。前回選んだモデルがダウンロード済みならそれを、無ければ q8 を使う
+// パソコンでは、画面を開いたらすぐにモデルのダウンロードを始める。前回選んだモデルがダウンロード済みならそれを、無ければ q8 を使う。
+// スマホでは、文章の枠に触れるか「絵を創る」・例文を押すまで待つ(開いただけで約120MBを落としてメモリを使わないように)。
+// 前回の読み込みの途中でタブが落ちていたら、自動では始めずに知らせる
 (async () => {
   [gpu] = await Promise.all([detectGpu(), detectCached()]);
   device = gpu === 'none' ? 'wasm' : 'webgpu';
   const saved = localStorage.getItem('mind-canvas:model') as Dtype | null;
-  const first: Dtype = saved && MODELS.some((m) => m.dtype === saved) && cached.has(saved) && usable(saved) ? saved : 'q8';
+  const crashed = localStorage.getItem(LOADING_KEY);
+  markLoading(null);
+  const first: Dtype = !crashed && saved && MODELS.some((m) => m.dtype === saved) && cached.has(saved) && usable(saved) ? saved : 'q8';
   selected = first;
-  loadModel(first);
+  if (crashed) {
+    state = 'idle';
+    busy(false);
+    renderModels();
+    setStatus(`前回はAIモデル(${modelOf(crashed as Dtype)?.name ?? crashed})の準備の途中でページが閉じられました。メモリが足りずにブラウザに閉じられた可能性があります。${lite ? 'ほかのタブやアプリを閉じてから、' : ''}文章を書くか「絵を創る」を押すと、${modelOf(first).name} で準備しなおします。`);
+  } else if (lite) {
+    renderModels();
+    setStatus(`この端末ではメモリを節約するため、文章の枠に触れたときにAIモデル(${modelOf(first).name}・${modelOf(first).size})を準備します。`);
+  } else loadModel(first);
 })();
 
 // 文字の形が決まってから描く(Canvas はウェブフォントの読み込みを待たない)

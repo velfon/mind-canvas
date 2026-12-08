@@ -22,6 +22,9 @@ npm run deploy   # ビルドして Cloudflare Workers へデプロイ(wrangler)
 - モデルは Hugging Face の CDN から、推論エンジン(onnxruntime-web)の wasm は jsDelivr から実行時に読む。
   wasm を同梱すると 27MB になり Cloudflare の静的ファイルの上限(25MiB)を超えるので、`vite.config.ts` で wasm を含まない版を選んでいる。
 - WebGPU が使えれば WebGPU、使えないか実行に失敗したら WebAssembly で動かす。
+- スマホ(iPhone・iPad・Android)とメモリ4GB以下の端末は省メモリで動かす: WebGPU を使わず WebAssembly だけ(推論エンジンも小さい通常版)、
+  一度にまとめて推論する量を 1/4、fp32 は選べない、モデルは文章の枠に触れたときに読み込む。`?lite=1` / `?lite=0` で切り替えて試せる。
+- 読み込みの途中でタブが落ちたら(メモリ不足でブラウザに閉じられたとき)、次に開いたときは自動で読み込まずに知らせる(落ちて開き直すのを繰り返さないため)。
 - モデルの読み込みは、入力欄に触れるか「絵を創る」を押したときに始まる(ページを開いただけではダウンロードしない)。
 
 ## 視覚化の仕組み
