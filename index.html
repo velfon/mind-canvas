@@ -126,9 +126,10 @@
         <form class="teach" id="teach" autocomplete="off">
           <label class="label" for="teach-word">言葉を教える</label>
           <div class="teach-row">
-            <input type="text" id="teach-word" maxlength="20" enterkeyhint="done" placeholder="満員電車、祖母の台所、潮騒…" />
+            <input type="text" id="teach-word" maxlength="400" enterkeyhint="done" placeholder="満員電車、祖母の台所、潮騒…" aria-describedby="teach-hint" />
             <button type="submit" class="teach-button">教える</button>
           </div>
+          <p class="teach-hint" id="teach-hint">「、」や「,」で区切ると、いくつかの言葉をまとめて教えられます(1語20字まで)。</p>
           <p class="teach-msg" id="teach-msg" aria-live="polite"></p>
           <button type="button" class="redraw" id="redraw-2" hidden>教えた言葉で描き直す</button>
         </form>

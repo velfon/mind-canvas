@@ -6,7 +6,7 @@ import { explain } from './explain';
 import { Painter, type Stage } from './painter';
 import type { Device, Dtype, FromWorker } from './protocol';
 import { hasFile } from './store';
-import { MAX_LENGTH, MAX_WORDS, Vocabulary, clean, level, sealCells, sealSvg, type AddResult } from './vocab';
+import { MAX_LENGTH, MAX_WORDS, Vocabulary, level, sealCells, sealSvg, splitWords, type AddResult } from './vocab';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const text = $<HTMLTextAreaElement>('text');
@@ -715,8 +715,11 @@ const refusal: Record<Exclude<AddResult, 'added'>, (w: string) => string> = {
   full: () => `覚えられるのは${MAX_WORDS}語までです。使わない言葉を忘れさせてから教えてください。`,
 };
 
+// 「満員電車、祖母の台所」のように区切って書けば、それぞれを別の言葉として覚える
 function teach(raw: string): boolean {
-  const w = clean(raw);
+  const words = splitWords(raw);
+  if (words.length > 1) return teachMany(words);
+  const w = words[0] ?? '';
   const result = vocab.add(w);
   if (result !== 'added') {
     teachMsg.textContent = refusal[result](w);
@@ -727,6 +730,19 @@ function teach(raw: string): boolean {
   // これまでの語彙のどれに近いかを調べて知らせる(読んでいる間は、モデルが空くまで調べない)
   if (state === 'ready') worker.postMessage({ type: 'learn', word: w, taught: vocab.taught() });
   return true;
+}
+
+function teachMany(words: string[]): boolean {
+  const added: string[] = [];
+  const refused = new Set<string>();
+  for (const w of words) {
+    const result = vocab.add(w);
+    if (result === 'added') added.push(w);
+    else refused.add(refusal[result](w));
+  }
+  const learned = added.length ? `${added.map((w) => `『${w}』`).join('')}を覚えました。${played && paintedWith !== null ? '描き直すと、これらの言葉でも見た絵になります。' : ''}` : '';
+  teachMsg.textContent = learned + [...refused].join('');
+  return added.length > 0;
 }
 
 teachForm.addEventListener('submit', (e) => {

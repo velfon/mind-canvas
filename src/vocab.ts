@@ -26,6 +26,9 @@ export type AddResult = 'added' | 'empty' | 'long' | 'base' | 'known' | 'full';
 /** 入力をそろえる(全角英数を半角に、半角カナを全角に、空白を1つに) */
 export const clean = (s: string) => s.normalize('NFKC').replace(/\s+/g, ' ').trim();
 
+/** 読点・カンマ・セミコロン・改行で区切って、いくつかの言葉に分ける(全角の「,」「;」もそろえてから区切る) */
+export const splitWords = (raw: string) => raw.normalize('NFKC').split(/[、,;\n]/).map(clean).filter(Boolean);
+
 /** 馴染みの段階(0〜4)。絵に現れるほど上がる */
 export const level = (uses: number) => (uses <= 0 ? 0 : uses < 3 ? 1 : uses < 6 ? 2 : uses < FAMILIAR ? 3 : 4);
 
@@ -117,7 +120,7 @@ export class Vocabulary {
       const d = JSON.parse(text);
       list = Array.isArray(d?.words) ? d.words.filter((w: { word?: unknown }) => typeof w?.word === 'string') : [];
     } catch {
-      list = text.split(/[\n,、]/).map((word) => ({ word }));
+      list = splitWords(text).map((word) => ({ word }));
     }
     let added = 0;
     for (const w of list) {
