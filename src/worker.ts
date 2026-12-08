@@ -1,10 +1,11 @@
 // ブラウザ内でモデルを動かす Web Worker。推論で描画のアニメーションが止まらないように、主スレッドから切り離す。
 import { AutoModel, AutoTokenizer, Tensor, env, type PreTrainedModel, type PreTrainedTokenizer } from '@huggingface/transformers';
-import { read } from './analysis';
+import { nearestWord, notice, read, type Vocab } from './analysis';
 import { CONCEPTS, REFERENCES } from './concepts';
 import { LIMIT_MAX, LIMIT_MIN, LOCAL, MODEL_MAX, OVERHEAD, WINDOW, seqCost } from './cost';
-import type { Device, Dtype, FromWorker, ToWorker } from './protocol';
+import type { Device, Dtype, FromWorker, Taught, ToWorker } from './protocol';
 import { modelCache } from './store';
+import { candidates, type Candidate } from './words';
 
 const MODEL_ID = 'Xenova/multilingual-e5-small';
 // 1回の推論でまとめる量(系列の数 × いちばん長い系列の長さ)。大きいほど速いが、注意機構の中間結果がメモリを食う
@@ -20,6 +21,22 @@ let model: PreTrainedModel | undefined;
 let queryIds: number[] = [];
 let anchors: Float32Array[] = [];
 let references: Float32Array[] = [];
+/** 教えた言葉のベクトル(モデルを読み込み直したら作り直す) */
+const taughtVecs = new Map<string, Float32Array>();
+
+/** 最後に読んだ文章の読み取り。語彙が変わったときに、文章を読み直さずに絵を描き直すのに使う */
+let last: {
+  tokens: string[];
+  prefixes: Float32Array[];
+  locals: Float32Array[];
+  whole: Float32Array;
+  all: number;
+  read: number;
+  ms: number;
+  cost: number;
+  cands: Candidate[];
+  candVecs: Float32Array[];
+} | null = null;
 
 const post = (msg: FromWorker, transfer: Transferable[] = []) => self.postMessage(msg, { transfer });
 
@@ -88,6 +105,34 @@ async function load(dtype: Dtype) {
 async function embedFixed() {
   anchors = await embed(CONCEPTS.map((c) => encode(textIds(c).ids)));
   references = await embed(REFERENCES.map((r) => encode(textIds(r).ids)));
+  taughtVecs.clear();
+  last = null;
+}
+
+/** 言葉を概念語と同じ形で埋め込む(短い言葉なので、まとめて1回か数回で済む) */
+async function embedWords(words: string[]): Promise<Float32Array[]> {
+  const out: Float32Array[] = [];
+  for (let i = 0; i < words.length; i += 64) out.push(...(await embed(words.slice(i, i + 64).map((w) => encode(textIds(w, 32).ids)))));
+  return out;
+}
+
+/** 生まれ持った概念語の後ろに教えた言葉を並べた、画家の語彙とそのベクトル */
+async function vocabOf(taught: Taught[]): Promise<{ vecs: Float32Array[]; vocab: Vocab }> {
+  const missing = taught.map((t) => t.word).filter((w) => !taughtVecs.has(w));
+  if (missing.length) (await embedWords(missing)).forEach((v, i) => taughtVecs.set(missing[i], v));
+  return {
+    vecs: [...anchors, ...taught.map((t) => taughtVecs.get(t.word)!)],
+    vocab: { words: [...CONCEPTS, ...taught.map((t) => t.word)], base: CONCEPTS.length, boost: taught.map((t) => t.boost) },
+  };
+}
+
+/** 最後に読んだ文章を、いまの語彙で絵にする */
+async function paint(taught: Taught[], redraw: boolean) {
+  if (!last) throw new Error('描き直す文章がありません。もう一度「絵を創る」を押してください');
+  const { vecs, vocab } = await vocabOf(taught);
+  const reading = read(last.tokens, last.prefixes, last.locals, vecs, references, last.whole, vocab);
+  const found = notice(last.cands, last.candVecs, last.whole, vecs, references, vocab);
+  post({ type: 'result', reading, tokens: last.all, read: last.read, ms: last.ms, cost: last.cost, notice: found, redraw });
 }
 
 const ids = (t: Tensor) => Array.from(t.data as BigInt64Array, Number);
@@ -162,7 +207,7 @@ let job = 0;
 //   理解(prefix): 先頭からその時点までを読んだ文章全体。読むほど落ち着いていく「理解の軌跡」になる
 //   いま読んでいる所(local): 直近 LOCAL トークンだけ。文章の場面が変わるたびに意味の空間を大きく動く
 // モデルは一度に WINDOW トークンまでしか読めないので、理解もそれより先は直近の WINDOW トークンを視野にして読む。
-async function analyze(text: string, maxTokens: number) {
+async function analyze(text: string, maxTokens: number, taught: Taught[]) {
   const mine = ++job;
   const limit = Math.round(Math.min(LIMIT_MAX, Math.max(LIMIT_MIN, maxTokens)));
   const all = tokenizer!.tokenize(text).length;
@@ -174,7 +219,8 @@ async function analyze(text: string, maxTokens: number) {
     if (shown) steps.push({ token: shown, end: i + 1 });
   });
   const t0 = performance.now();
-  if (!steps.length) return post({ type: 'result', reading: read([], [], [], anchors, references), tokens: all, read: 0, ms: 0, cost: 0 });
+  last = null;
+  if (!steps.length) return post({ type: 'result', reading: read([], [], [], anchors, references), tokens: all, read: 0, ms: 0, cost: 0, notice: [], redraw: false });
 
   const n = steps.length;
   const seqs = [
@@ -211,20 +257,43 @@ async function analyze(text: string, maxTokens: number) {
     if (mine !== job) return post({ type: 'cancelled' });
     whole = meanOf(vs, chunks.map((c) => c.length));
   }
-  const reading = read(steps.map((s) => s.token), prefixes, locals, anchors, references, whole);
+  // 文章の中の言葉の候補も埋め込んでおく(読んだ所まで。読み直しのときにも使う)
+  const readText = tokens.length < all ? text.slice(0, Math.ceil((text.length * tokens.length) / all)) : text;
+  const cands = candidates(readText);
+  const candVecs = await embedWords(cands.map((c) => c.word));
+  if (mine !== job) return post({ type: 'cancelled' });
+  last = { tokens: steps.map((s) => s.token), prefixes, locals, whole, all, read: tokens.length, ms: 0, cost, cands, candVecs };
+  const known = await vocabOf(taught);
+  const reading = read(last.tokens, prefixes, locals, known.vecs, references, whole, known.vocab);
+  const found = notice(cands, candVecs, whole, known.vecs, references, known.vocab);
   // 時間は、全体の埋め込みと配置の計算(主成分分析)まで含めて測る
-  post({ type: 'result', reading, tokens: all, read: tokens.length, ms: performance.now() - t0, cost });
+  last.ms = performance.now() - t0;
+  post({ type: 'result', reading, tokens: all, read: tokens.length, ms: last.ms, cost, notice: found, redraw: false });
 }
 
-self.onmessage = async (e: MessageEvent<ToWorker>) => {
+// モデルを使う仕事(読み込み・読む・描き直す・言葉を調べる)は、届いた順に1つずつ行う(同時に推論させない)。
+// 中止とトークンの数え直しはモデルを使わないので、すぐに行う
+let queue = Promise.resolve();
+self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
+  if (m.type === 'cancel') job++;
+  else if (m.type === 'count') {
+    if (tokenizer) post({ type: 'count', text: m.text, tokens: tokenizer.tokenize(m.text).length });
+  } else queue = queue.then(() => handle(m));
+};
+
+async function handle(m: ToWorker) {
   try {
     if (m.type === 'load') await load(m.dtype);
-    else if (m.type === 'cancel') job++;
-    else if (m.type === 'count') {
-      if (tokenizer) post({ type: 'count', text: m.text, tokens: tokenizer.tokenize(m.text).length });
-    } else await analyze(m.text, m.maxTokens);
+    else if (m.type === 'redraw') await paint(m.taught, true);
+    else if (m.type === 'learn') {
+      const [v] = await embedWords([m.word]);
+      taughtVecs.set(m.word, v);
+      const { vecs, vocab } = await vocabOf(m.taught.filter((t) => t.word !== m.word));
+      const { word: near, sim } = nearestWord(v, vecs, vocab);
+      post({ type: 'learned', word: m.word, near, sim });
+    } else if (m.type === 'analyze') await analyze(m.text, m.maxTokens, m.taught);
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? err.message : String(err), during: m.type === 'load' ? 'load' : 'analyze' });
   }
-};
+}

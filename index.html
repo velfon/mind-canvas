@@ -18,7 +18,7 @@
         </nav>
       </div>
       <h1 class="sr-only">mind-canvas</h1>
-      <p class="lede">書いた文章を、ブラウザの中のAIが読みます。描かれるのは書かれた物の姿ではなく、AIがその文章をどう読み、どう理解したかです。</p>
+      <p class="lede">書いた文章を、ブラウザの中のAIが読みます。描かれるのは書かれた物の姿ではなく、AIがその文章をどう読み、どう理解したかです。言葉を教えるほど、AIはあなたにしか育てられない画家になっていきます。</p>
     </header>
 
     <main>
@@ -97,6 +97,11 @@
         </div>
         <p class="caption" id="caption" aria-live="polite"></p>
         <p class="drift" id="drift"></p>
+        <div class="notice" id="notice" hidden>
+          <p class="notice-lede" id="notice-lede"></p>
+          <div class="notice-list" id="notice-list"></div>
+          <button type="button" class="redraw" id="redraw" hidden>教えた言葉で描き直す</button>
+        </div>
       </section>
 
       <section class="story" id="story" aria-labelledby="story-title" hidden>
@@ -108,6 +113,43 @@
         </details>
       </section>
 
+      <section class="painter" id="painter" aria-labelledby="painter-title">
+        <h2 id="painter-title">あなたの画家</h2>
+        <div class="painter-id">
+          <div class="painter-seal" id="painter-seal"></div>
+          <div class="painter-text">
+            <p class="painter-stats" id="painter-stats"></p>
+            <p class="painter-lede">この画家は、生まれ持った382の言葉で世界を見ています。言葉を教えると、その言葉で文章を読むようになり、何に目を留めるかも、絵の構図や色も変わっていきます。教えた言葉が違えば、同じ文章からでも、ほかの誰にも描けない絵になります。<a href="./about.html#grow">なぜ言葉を教えるのか</a></p>
+          </div>
+        </div>
+        <form class="teach" id="teach" autocomplete="off">
+          <label class="label" for="teach-word">言葉を教える</label>
+          <div class="teach-row">
+            <input type="text" id="teach-word" maxlength="20" enterkeyhint="done" placeholder="満員電車、祖母の台所、潮騒…" />
+            <button type="submit" class="teach-button">教える</button>
+          </div>
+          <p class="teach-msg" id="teach-msg" aria-live="polite"></p>
+          <button type="button" class="redraw" id="redraw-2" hidden>教えた言葉で描き直す</button>
+        </form>
+        <div class="taught">
+          <p class="label">教えた言葉<span class="taught-count" id="taught-count"></span></p>
+          <ul class="taught-list" id="taught-list"></ul>
+          <p class="taught-empty" id="taught-empty">まだ何も教えていません。好きな言葉、いつも考えていること、忘れたくない記憶の名前を教えてみてください。文章を読み終えると、画家のほうからも、文章の中でまだ名前を持たないものを見つけて尋ねます。</p>
+        </div>
+        <details class="carry">
+          <summary>画家を持ち運ぶ</summary>
+          <div class="carry-body">
+            <p>教えた言葉は、この端末のブラウザの中にだけ保存され、どこにも送られません。書き出したファイルを別の端末で読み込めば、同じ画家で描けます。人に渡せば、その人もあなたの画家で描けます(読み込むと、まだ知らない言葉だけが加わります)。</p>
+            <div class="carry-row">
+              <button type="button" class="tool" id="export">書き出す</button>
+              <button type="button" class="tool" id="import">読み込む</button>
+              <input type="file" id="import-file" accept=".json,.txt,application/json,text/plain" hidden />
+              <button type="button" class="tool forget" id="forget">すべて忘れさせる</button>
+            </div>
+          </div>
+        </details>
+      </section>
+
       <details class="how">
         <summary>この絵の読み方</summary>
         <dl>
@@ -116,7 +158,7 @@
           <dt>意味の空間へ</dt>
           <dd>先頭から1トークンずつ読み進めるたびに、AIは2つの意味を384個の数値(ベクトル)で表します。一つは直近12トークンだけの意味(いま読んでいる所)で、上の帯から飛んでいく小さな点です。文章の場面が変わるたびに大きく動きます。もう一つは先頭からそこまでの文章全体の意味(理解)で、太く光る線として伸びていきます。読むほど落ち着いていく理解の軌跡です。位置は主成分分析で2次元に縮めたもので(縮める向きは、いま読んでいる所と概念の散らばりが最もよく見える向きにしています)、色は第1〜第3主成分を赤・緑・青に対応させています。色が近い点は意味の空間で近い場所にあります。</dd>
           <dt>理解</dt>
-          <dd>「海」「記憶」など382の概念語も同じ方法でベクトルにして、同じ空間に置いています。文章全体の意味に最も近い3〜5個が大きく光って点線で結ばれ、読みながら思い浮かべた概念(いま読んでいる所に最も近かったもの)が、思い浮かべた順に小さく灯ります。長い文章ほど思い浮かべる概念が増えます。</dd>
+          <dd>「海」「記憶」など、画家が生まれ持った382の概念語と、あなたが教えた言葉(緑の文字)も同じ方法でベクトルにして、同じ空間に置いています。文章全体の意味に最も近い3〜5個が大きく光って点線で結ばれ、読みながら思い浮かべた概念(いま読んでいる所に最も近かったもの)が、思い浮かべた順に小さく灯ります。長い文章ほど思い浮かべる概念が増えます。</dd>
           <dt>絵として定着</dt>
           <dd>いま読んでいる所の軌跡に沿って流れ、光った概念と思い浮かべた概念のまわりを巡る粒子の線で、一枚の絵に仕上げます。長く思い浮かべた概念ほど多くの粒子が集まります。粒子の動きは文章から決まるので、同じ文章・同じ上限・同じモデルからは毎回同じ絵が生まれます。</dd>
         </dl>

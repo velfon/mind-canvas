@@ -1,11 +1,12 @@
 import './style.css';
-import { hash, type Reading } from './analysis';
+import { hash, type Notice, type Reading } from './analysis';
 import { CONCEPTS, EXAMPLES } from './concepts';
 import { LIMIT_DEFAULT, LIMIT_MAX, LIMIT_MIN, LIMIT_PRESETS, estimateMs } from './cost';
 import { explain } from './explain';
 import { Painter, type Stage } from './painter';
 import type { Device, Dtype, FromWorker } from './protocol';
 import { hasFile } from './store';
+import { MAX_LENGTH, MAX_WORDS, Vocabulary, clean, level, sealCells, sealSvg, type AddResult } from './vocab';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const text = $<HTMLTextAreaElement>('text');
@@ -38,12 +39,40 @@ const storyMore = $<HTMLDetailsElement>('story-more');
 const storyRest = $('story-rest');
 const examples = $('examples');
 const examplesBox = $<HTMLDetailsElement>('examples-box');
+const noticeBox = $('notice');
+const noticeLede = $('notice-lede');
+const noticeList = $('notice-list');
+const redraws = [$<HTMLButtonElement>('redraw'), $<HTMLButtonElement>('redraw-2')];
+const teachForm = $<HTMLFormElement>('teach');
+const teachWord = $<HTMLInputElement>('teach-word');
+const teachMsg = $('teach-msg');
+const taughtList = $('taught-list');
+const taughtCount = $('taught-count');
+const taughtEmpty = $('taught-empty');
+const painterSeal = $('painter-seal');
+const painterStats = $('painter-stats');
+const exportButton = $<HTMLButtonElement>('export');
+const importButton = $<HTMLButtonElement>('import');
+const importFile = $<HTMLInputElement>('import-file');
+const forgetButton = $<HTMLButtonElement>('forget');
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let pending: { reading: Reading; story: string[] } | null = null;
 let played = false;
 
 const painter = new Painter(canvas, (s) => showStage(s));
+
+// 画家に教えた言葉(あなたの画家)
+const vocab = new Vocabulary();
+/** 文章の中で、画家がまだ名前を持っていなかったもの */
+let notices: Notice[] = [];
+/** いま出している絵を描いたときの語彙(教えた言葉を改行でつないだもの)。描き直せないときは null */
+let paintedWith: string | null = null;
+/** 読ませた(描き直させた)ときの語彙 */
+let requestedWith = '';
+/** 最後に教えた言葉(覚えたときの知らせを、その言葉のものだけ出す) */
+let lastTaught = '';
+const vocabKey = () => vocab.words.map((w) => w.word).join('\n');
 
 function showStage(s: Stage) {
   // 保存と文字の出し入れができるのは、絵が完成してから
@@ -64,16 +93,24 @@ function showStage(s: Stage) {
   }
 }
 
-const q = (i: number) => `『${CONCEPTS[i]}』`;
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+// 教えた言葉は緑で出す(絵の中の名前と同じ色)
+function q(r: Reading, i: number, strong = false): string {
+  const a = r.anchors[i];
+  const w = `『${esc(a.word)}』`;
+  if (strong) return `<strong${a.mine ? ' class="mine"' : ''}>${w}</strong>`;
+  return a.mine ? `<span class="mine">${w}</span>` : w;
+}
 
 function understanding(r: Reading): string {
-  const words = r.top.slice(0, r.lit).map((i) => `<strong>${q(i)}</strong>`).join('');
+  const words = r.top.slice(0, r.lit).map((i) => q(r, i, true)).join('');
   return `AIはこの文章を${words}に近いものとして理解しました。`;
 }
 
 function imaginedText(r: Reading): string {
   if (!r.imagined.length) return '';
-  return `読みながら思い浮かべたもの(${r.imagined.length}): ${r.imagined.map(q).join('')}`;
+  return `読みながら思い浮かべたもの(${r.imagined.length}): ${r.imagined.map((i) => q(r, i)).join('')}`;
 }
 
 // 解説は最初の2段落だけを見せ、残りは「続きを読む」に畳む
@@ -299,6 +336,7 @@ function busy(on: boolean) {
   create.classList.toggle('waiting', state === 'loading');
   cancel.hidden = !on;
   for (const b of examples.querySelectorAll('button')) b.disabled = !ready;
+  renderNotice();
 }
 
 worker.onmessage = (e: MessageEvent<FromWorker>) => {
@@ -312,6 +350,8 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     state = 'ready';
     device = m.device;
     active = m.dtype;
+    // モデルを読み込み直すと、worker は最後に読んだ文章を忘れるので、描き直しはできない
+    paintedWith = null;
     warm = false;
     selected = m.dtype;
     cached.add(m.dtype);
@@ -335,8 +375,23 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     busy(false);
     renderModels();
     setStatus('読むのを中止しました。');
+  } else if (m.type === 'learned') {
+    if (vocab.has(m.word) && lastTaught === m.word) {
+      const near = m.sim >= 0.9 ? `これまでの『${m.near}』とほとんど同じ意味に受け取っています。` : `これまでの言葉では『${m.near}』がいちばん近いものでした。`;
+      teachMsg.textContent = `『${m.word}』を覚えました。${near}${played && paintedWith !== null ? '描き直すと、この言葉でも見た絵になります。' : '次に描く絵から、この言葉でも見ます。'}`;
+    }
+  } else if (m.type === 'result' && m.redraw) {
+    state = 'ready';
+    paintedWith = requestedWith;
+    notices = m.notice;
+    busy(false);
+    renderModels();
+    setStatus('いまの画家の語彙で描き直しました。');
+    show(m.reading, m.ms, m.read, m.tokens);
   } else if (m.type === 'result') {
     state = 'ready';
+    paintedWith = requestedWith;
+    notices = m.notice;
     busy(false);
     renderModels();
     // 3秒以上かかる量を読んだときだけ、この端末の速さとして覚える(短い文章は誤差が大きい)。
@@ -358,21 +413,10 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     }
     const skipped = m.tokens - m.read;
     setStatus(`${m.read.toLocaleString()} トークンを${duration(m.ms)}で読みました${skipped > 0 ? `(上限を超えた後ろの ${skipped.toLocaleString()} トークンは読んでいません)` : ''}。`);
-    const reading = m.reading;
-    const paragraphs = explain(reading, {
-      read: m.read,
-      total: m.tokens,
-      limit,
-      model: modelOf(dtype).name,
-      device: device === 'webgpu' ? 'WebGPU' : 'WebAssembly',
-      seconds: duration(m.ms),
-    });
-    pending = { reading, story: paragraphs };
-    caption.textContent = '';
-    drift.textContent = '';
-    story.hidden = true;
-    played = true;
-    painter.play(reading, hash(lastText), reduceMotion.matches);
+    // 絵に現れた教えた言葉は、そのぶん画家に馴染んでいく(描き直しは数えない)
+    const lit = m.reading.top.slice(0, m.reading.lit);
+    vocab.record(m.reading.anchors.filter((a, j) => a.mine && (lit.includes(j) || m.reading.imagined.includes(j))).map((a) => a.word));
+    show(m.reading, m.ms, m.read, m.tokens);
   } else {
     if (m.during === 'load') {
       // 切り替えに失敗したら、それまでのモデルに戻す(最初の読み込みの失敗は、再読み込みを促す)
@@ -389,6 +433,26 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
   }
 };
 
+function show(reading: Reading, ms: number, read: number, total: number) {
+  const paragraphs = explain(reading, {
+    read,
+    total,
+    limit,
+    model: modelOf(active!).name,
+    device: device === 'webgpu' ? 'WebGPU' : 'WebAssembly',
+    seconds: duration(ms),
+  });
+  pending = { reading, story: paragraphs };
+  caption.textContent = '';
+  drift.textContent = '';
+  story.hidden = true;
+  played = true;
+  const words = requestedWith ? requestedWith.split('\n') : [];
+  painter.seal = words.length ? sealCells(words) : null;
+  painter.play(reading, hash(lastText), reduceMotion.matches);
+  renderNotice();
+}
+
 let lastText = '';
 function run(value: string) {
   const t = value.trim();
@@ -403,7 +467,9 @@ function run(value: string) {
   busy(true);
   renderModels();
   setStatus('AIが読みはじめました…', 0);
-  worker.postMessage({ type: 'analyze', text: t, maxTokens: limit });
+  requestedWith = vocabKey();
+  notices = [];
+  worker.postMessage({ type: 'analyze', text: t, maxTokens: limit, taught: vocab.taught() });
 }
 
 cancel.addEventListener('click', () => worker.postMessage({ type: 'cancel' }));
@@ -473,6 +539,136 @@ if (document.fullscreenEnabled) {
     full.setAttribute('aria-pressed', String(on));
   });
 }
+
+// ---- あなたの画家(教えた言葉) ----
+
+
+function renderPainter() {
+  const words = vocab.words.map((w) => w.word);
+  painterSeal.innerHTML = sealSvg(sealCells(words), 60);
+  painterSeal.classList.toggle('blank', !words.length);
+  painterSeal.title = words.length ? '画家の印。教えた言葉ごとにマスが灯り、完成した絵の右上に押されます' : '最初の言葉を教えると、画家の印が生まれます';
+  const stat = (label: string, n: number) => `<span class="stat"><span class="stat-label">${label}</span><b>${n.toLocaleString()}</b></span>`;
+  painterStats.innerHTML = stat('生まれ持った言葉', CONCEPTS.length) + stat('教えた言葉', words.length) + stat('この画家で描いた絵', vocab.paintings);
+  taughtCount.textContent = words.length ? `${words.length} / ${MAX_WORDS}` : '';
+  taughtEmpty.hidden = words.length > 0;
+  taughtList.replaceChildren(
+    ...[...vocab.words].reverse().map((w) => {
+      const li = document.createElement('li');
+      li.className = 'word';
+      const name = document.createElement('span');
+      name.className = 'word-name';
+      name.textContent = w.word;
+      const meter = document.createElement('span');
+      meter.className = 'word-meter';
+      meter.dataset.level = String(level(w.uses));
+      meter.title = w.uses ? `${w.uses} 枚の絵に現れ、画家に馴染んできました` : 'まだ絵に現れていません';
+      meter.append(...[0, 1, 2, 3].map(() => document.createElement('i')));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'word-remove';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', `『${w.word}』を忘れさせる`);
+      remove.addEventListener('click', () => {
+        vocab.remove(w.word);
+        teachMsg.textContent = `『${w.word}』を忘れました。`;
+      });
+      li.append(name, meter, remove);
+      return li;
+    }),
+  );
+  renderNotice();
+}
+
+// 絵の下に、文章の中で名前を持たなかったものと、語彙が変わったときの「描き直す」を出す
+function renderNotice() {
+  const dirty = played && paintedWith !== null && paintedWith !== vocabKey();
+  noticeBox.hidden = !notices.length && !dirty;
+  noticeLede.textContent = notices.length
+    ? 'この文章には、画家がまだ名前を持っていないものがありました。教えると、次からその名前でも見ます。'
+    : '画家の語彙が変わりました。描き直すと、いまの画家の見え方で描きます。';
+  noticeList.replaceChildren(
+    ...notices.map((n) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'notice-chip';
+      const known = vocab.has(n.word);
+      b.disabled = known;
+      b.innerHTML = `<span class="nc-word">${known ? '✓' : '＋'} ${esc(n.word)}</span><span class="nc-near">${known ? '覚えました' : `いまは『${esc(n.near)}』`}</span>`;
+      b.setAttribute('aria-label', known ? `『${n.word}』は覚えました` : `『${n.word}』を教える(いまは『${n.near}』として見ています)`);
+      b.addEventListener('click', () => teach(n.word));
+      return b;
+    }),
+  );
+  for (const b of redraws) {
+    b.hidden = !dirty;
+    b.disabled = state !== 'ready';
+  }
+}
+
+const refusal: Record<Exclude<AddResult, 'added'>, (w: string) => string> = {
+  empty: () => '教える言葉を書いてください。',
+  long: () => `一度に教えられるのは${MAX_LENGTH}字までです。`,
+  base: (w) => `『${w}』は、画家が生まれ持っている言葉です。`,
+  known: (w) => `『${w}』は、もう覚えています。`,
+  full: () => `覚えられるのは${MAX_WORDS}語までです。使わない言葉を忘れさせてから教えてください。`,
+};
+
+function teach(raw: string): boolean {
+  const w = clean(raw);
+  const result = vocab.add(w);
+  if (result !== 'added') {
+    teachMsg.textContent = refusal[result](w);
+    return false;
+  }
+  lastTaught = w;
+  teachMsg.textContent = `『${w}』を覚えました。`;
+  // これまでの語彙のどれに近いかを調べて知らせる(読んでいる間は、モデルが空くまで調べない)
+  if (state === 'ready') worker.postMessage({ type: 'learn', word: w, taught: vocab.taught() });
+  return true;
+}
+
+teachForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (teach(teachWord.value)) teachWord.value = '';
+});
+
+function redraw() {
+  if (state !== 'ready' || !played) return;
+  state = 'busy';
+  busy(false);
+  renderModels();
+  setStatus('いまの画家の語彙で描き直しています…');
+  requestedWith = vocabKey();
+  worker.postMessage({ type: 'redraw', taught: vocab.taught() });
+  frame.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'nearest' });
+}
+for (const b of redraws) b.addEventListener('click', redraw);
+
+exportButton.addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([vocab.serialize()], { type: 'application/json' }));
+  a.download = 'mind-canvas-painter.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+});
+importButton.addEventListener('click', () => importFile.click());
+importFile.addEventListener('change', async () => {
+  const file = importFile.files?.[0];
+  importFile.value = '';
+  if (!file) return;
+  const added = vocab.merge(await file.text());
+  teachMsg.textContent = added ? `${added} 語を読み込みました。` : '新しく覚える言葉はありませんでした。';
+});
+forgetButton.addEventListener('click', () => {
+  if (!vocab.words.length && !vocab.paintings) return;
+  if (!confirm('教えた言葉をすべて忘れさせ、生まれたときの画家に戻しますか?元には戻せません(書き出しておけば、あとで読み込めます)。')) return;
+  vocab.clear();
+  teachMsg.textContent = '教えた言葉をすべて忘れました。';
+});
+
+vocab.onChange = renderPainter;
+renderPainter();
 
 setLimit(limit);
 busy(false);

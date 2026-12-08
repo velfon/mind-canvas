@@ -21,6 +21,10 @@ const LABEL_FADE = 2500;
 const MONO = 'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", Meiryo, monospace';
 const SANS = '"Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", Meiryo, system-ui, sans-serif';
 
+// 教えた言葉の名前と画家の印の色(lovenf.org の燐光の緑)。生まれ持った概念語の名前(白・淡い青)と見分けられるようにする
+const MINE = (a: number) => `rgba(127, 232, 191, ${a})`;
+const MINE_SOFT = (a: number) => `rgba(160, 236, 206, ${a})`;
+
 const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -94,6 +98,8 @@ export class Painter {
   private instant = false;
   /** 文字を出しておくかどうかが変わったときに呼ぶ(画面のボタンの表示を合わせる) */
   onLabels: (shown: boolean) => void = () => {};
+  /** 画家の印(7×7 のマスの濃さ)。言葉を教えた画家だけが、完成した絵の右上に押す */
+  seal: number[] | null = null;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -594,7 +600,8 @@ export class Painter {
         const size = Math.round(lerp(12, 16 - rank * 0.6, on));
         const font = `500 ${size}px ${SANS}`;
         const at = place(a.word, s[0], s[1], font, size, lerp(7, 16, on), true)!;
-        this.label(a.word, at[0], at[1], font, `rgba(255, 246, 222, ${Math.max(base * 0.45, on * lerp(1, 0.85, settle))})`);
+        const alpha = Math.max(base * 0.45, on * lerp(1, 0.85, settle));
+        this.label(a.word, at[0], at[1], font, a.mine ? MINE(alpha) : `rgba(255, 246, 222, ${alpha})`);
       } else if (seen >= 0) {
         // 読みながら思い浮かべた概念は、思い浮かべた順に少しずつ灯る。長く思い浮かべたものほど大きく光る
         const on = ease(clamp01(light * 1.6 - (seen / Math.max(1, r.imagined.length)) * 0.6));
@@ -607,7 +614,8 @@ export class Painter {
         const size = Math.round(11 + strength * 2);
         const font = `${size}px ${SANS}`;
         const at = place(a.word, s[0], s[1], font, size, 7, false);
-        if (at) this.label(a.word, at[0], at[1], font, `rgba(214, 224, 246, ${Math.max(0.42 * base, 0.85 * on * lerp(1, 0.8, settle))})`);
+        const alpha = Math.max(0.42 * base, 0.85 * on * lerp(1, 0.8, settle));
+        if (at) this.label(a.word, at[0], at[1], font, a.mine ? MINE_SOFT(alpha) : `rgba(214, 224, 246, ${alpha})`);
       } else {
         ctx.fillStyle = `rgba(170, 186, 220, ${0.5 * base})`;
         ctx.beginPath();
@@ -619,7 +627,7 @@ export class Painter {
           const at = place(a.word, s[0], s[1], font, 11, 6, false);
           if (at) {
             ctx.font = font;
-            ctx.fillStyle = `rgba(170, 186, 220, ${0.36 * base * (1 - settle)})`;
+            ctx.fillStyle = a.mine ? MINE_SOFT(0.4 * base * (1 - settle)) : `rgba(170, 186, 220, ${0.36 * base * (1 - settle)})`;
             ctx.fillText(a.word, at[0], at[1]);
           }
         }
@@ -946,6 +954,7 @@ export class Painter {
       ctx.fill();
     });
     const labels = this.drawAnchorsStatic(full);
+    this.drawSeal();
     if (mode === 'plain') return;
     // 文字のない絵を取っておき、文字はその上に重ねて描く(あとから出し入れできるように)
     const base = document.createElement('canvas');
@@ -1003,6 +1012,36 @@ export class Painter {
     step(start);
   }
 
+  /**
+   * 画家の印を、完成した絵の右上に押す(書の引首印の位置。右下と左下は軸の名前と画面のボタンが使う)。
+   * 文字とは別に絵の一部として描くので、文字を消しても、保存する画像にも残る
+   */
+  private drawSeal() {
+    const cells = this.seal;
+    if (!cells) return;
+    const ctx = this.ctx;
+    const k = Math.round(Math.sqrt(cells.length));
+    const size = this.W < 480 ? 22 : 28;
+    const x = this.W - size - 12;
+    const y = 12;
+    const pad = size * 0.22;
+    const cell = (size - pad * 2) / k;
+    ctx.save();
+    ctx.fillStyle = 'rgba(4, 5, 7, 0.55)';
+    ctx.strokeStyle = MINE(0.7);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x + 0.5, y + 0.5, size - 1, size - 1, size * 0.16);
+    ctx.fill();
+    ctx.stroke();
+    cells.forEach((a, i) => {
+      if (!a) return;
+      ctx.fillStyle = MINE(0.85 * a);
+      ctx.fillRect(x + pad + (i % k) * cell + 0.3, y + pad + Math.floor(i / k) * cell + 0.3, cell - 0.6, cell - 0.6);
+    });
+    ctx.restore();
+  }
+
   /** 概念の光と点を描き、名前を描く処理を返す(名前は完成後に消すので、光とは分けておく) */
   private drawAnchorsStatic(cam: View): (() => void)[] {
     const labels: (() => void)[] = [];
@@ -1031,7 +1070,7 @@ export class Painter {
         const size = Math.round(15 - rank * 0.6);
         const font = `500 ${size}px ${SANS}`;
         const at = place(a.word, s[0], s[1], font, size, 16, true)!;
-        labels.push(() => this.label(a.word, at[0], at[1], font, 'rgba(255, 246, 222, 0.95)'));
+        labels.push(() => this.label(a.word, at[0], at[1], font, a.mine ? MINE(0.95) : 'rgba(255, 246, 222, 0.95)'));
       } else {
         const strength = 0.35 + 0.65 * (a.dwell / maxDwell);
         this.glow(s, 8 + 12 * strength, a.color, 0.4 * strength);
@@ -1042,7 +1081,7 @@ export class Painter {
         const size = Math.round(11 + strength * 2);
         const font = `${size}px ${SANS}`;
         const at = place(a.word, s[0], s[1], font, size, 7, false);
-        if (at) labels.push(() => this.label(a.word, at[0], at[1], font, 'rgba(214, 224, 246, 0.82)'));
+        if (at) labels.push(() => this.label(a.word, at[0], at[1], font, a.mine ? MINE_SOFT(0.85) : 'rgba(214, 224, 246, 0.82)'));
       }
     }
     return labels;

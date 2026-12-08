@@ -1,7 +1,6 @@
 // 1枚の絵について、AIが文章をどう読み、何を思い浮かべ、どう理解したから、この絵になったのかを文章で説明する。
 // すべて読み取りの結果(Reading)から決まるので、同じ文章・同じ上限・同じモデルなら同じ説明になる。
 import type { Reading } from './analysis';
-import { CONCEPTS } from './concepts';
 import { LOCAL } from './cost';
 
 export interface Context {
@@ -15,8 +14,8 @@ export interface Context {
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const q = (j: number) => `<strong>『${esc(CONCEPTS[j])}』</strong>`;
-const list = (js: number[]) => js.map(q).join('');
+// 教えた言葉は、生まれ持った概念語と見分けられるように印を付ける(画面では緑で出す)
+const word = (w: string, mine: boolean) => `<strong${mine ? ' class="mine"' : ''}>『${esc(w)}』</strong>`;
 const quote = (s: string, max = 22) => `「${esc(s.length > max ? s.slice(0, max) + '…' : s)}」`;
 const score = (x: number) => x.toFixed(2);
 
@@ -39,6 +38,10 @@ export function explain(r: Reading, ctx: Context): string[] {
   const n = r.points.length;
   const out: string[] = [];
   const lit = r.top.slice(0, r.lit);
+  const q = (j: number) => word(r.anchors[j].word, r.anchors[j].mine);
+  const list = (js: number[]) => js.map(q).join('');
+  const taught = r.anchors.filter((a) => a.mine).length;
+  const litMine = lit.filter((j) => r.anchors[j].mine);
 
   // 1. 読む
   const head = r.points.slice(0, 6).map((p) => `「${esc(p.token)}」`).join('');
@@ -53,7 +56,8 @@ export function explain(r: Reading, ctx: Context): string[] {
   const s0 = r.anchors[lit[0]].score;
   const far = r.top.slice(-3).reverse();
   out.push(
-    `読み終えたとき、AIはこの文章全体を、${CONCEPTS.length} の概念語のうち ${list(lit)} に最も近いものとして理解しました(近さ ${lit.map((j) => score(r.anchors[j].score)).join('、')})。` +
+    `読み終えたとき、AIはこの文章全体を、${taught ? `生まれ持った ${r.anchors.length - taught} の言葉とあなたが教えた ${taught} の言葉、あわせて ${r.anchors.length} の概念語` : `${r.anchors.length} の概念語`}のうち ${list(lit)} に最も近いものとして理解しました(近さ ${lit.map((j) => score(r.anchors[j].score)).join('、')})。` +
+      (litMine.length ? `このうち ${list(litMine)} は、あなたが教えた言葉です。この画家は、あなたの言葉でこの文章を見ています。` : '') +
       `逆に最も遠かったのは ${list(far)} です。` +
       (r.imagined.length ? `その途中では、${list(r.imagined.slice(0, 8))}${r.imagined.length > 8 ? ` など ${r.imagined.length} の概念` : ''}を思い浮かべながら読んでいました。` : '') +
       (s0 < 0.12 ? 'ただし1位の近さも小さく、どの概念にもはっきりとは寄らない文章だと受け取っています。' : ''),
@@ -145,7 +149,8 @@ export function explain(r: Reading, ctx: Context): string[] {
 
   // 8. 再現性
   out.push(
-    `この絵は ${esc(ctx.model)} のモデルを ${esc(ctx.device)} で動かし、${esc(ctx.seconds)}で読み取りました。粒子の動きは文章から決まる乱数で作るので、同じ文章・同じ上限・同じモデルからは、毎回同じ絵が生まれます。`,
+    `この絵は ${esc(ctx.model)} のモデルを ${esc(ctx.device)} で動かし、${esc(ctx.seconds)}で読み取りました。粒子の動きは文章から決まる乱数で作るので、同じ文章・同じ上限・同じモデル・同じ語彙の画家からは、毎回同じ絵が生まれます。` +
+      (taught ? `語彙が違えば、意味の空間の向き(絵の構図と色)も名前の付き方も変わるので、同じ文章でも、教えた言葉の違う画家からは別の絵が生まれます。` : ''),
   );
   return out;
 }

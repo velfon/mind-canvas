@@ -29,6 +29,26 @@ export interface Anchor {
   dwell: number;
   /** はじめて思い浮かべたトークンの番号(思い浮かべなかったら -1) */
   first: number;
+  /** 利用者が画家に教えた言葉か(生まれ持った概念語なら false) */
+  mine: boolean;
+}
+
+/**
+ * 画家の語彙。生まれ持った概念語(CONCEPTS)の後ろに、利用者が教えた言葉を並べる。
+ * boost は教えた言葉ごとの馴染み(0〜1)。よく絵に現れた言葉ほど大きい
+ */
+export interface Vocab {
+  words: string[];
+  /** 先頭から何語が生まれ持った概念語か */
+  base: number;
+  boost: number[];
+}
+
+/** 文章を読んで気づいた、まだ名前を持っていないもの */
+export interface Notice {
+  word: string;
+  /** これまでの語彙で最も近かった言葉(いまはこの名前でしか呼べない) */
+  near: string;
 }
 
 /** 同じ概念を思い浮かべながら読んだひと続きの区間 [start, end) */
@@ -65,8 +85,9 @@ function normalize(v: Float32Array): Float32Array {
 }
 
 // どの文章の埋め込みも互いにかなり似ている(コサイン類似度 0.8 前後)ので、
-// 概念語の平均ベクトルを引いてから比べ、違いの部分だけで類似度を測る
-function centerer(anchors: Float32Array[]) {
+// 概念語の平均ベクトルを引いてから比べ、違いの部分だけで類似度を測る。
+// 平均は生まれ持った概念語だけでとる(教えた言葉で基準が動くと、近さの尺度が画家ごとに変わってしまう)
+export function centerer(anchors: Float32Array[]) {
   const D = anchors[0].length;
   const mu = new Float32Array(D);
   for (const a of anchors) for (let k = 0; k < D; k++) mu[k] += a[k] / anchors.length;
@@ -193,6 +214,14 @@ function spread(c: number[], n: number, beta: number): number[] {
 
 // 参照文との近さを差し引く強さ。1 だと字面どおりの概念(『海』『水』)に偏り、0 だと『過去』がどの文章でも上位に来る
 const HUB_PENALTY = 0.5;
+// 教えた言葉は選び抜いた語ではないので、もう少し強く差し引く。「深夜のラーメン」「祖母の台所」のような
+// 句は文に近く、0.5 ではどの文章にも寄ってくる(84 の文章で、生まれ持った語で最も多いものより多く上位3位に入った)。
+// 1.0 では「朝の満員電車で…」の文章からも『満員電車』が出なくなる。0.75 で、関係のある文章にだけ出るようになった
+const MINE_HUB_PENALTY = 0.75;
+/** よく馴染んだ教えた言葉の近さを、最大でこの割合だけ大きく見る(近さが正のときだけ) */
+const MINE_BOOST = 0.12;
+/** 気づいたものとして挙げる言葉の、これまでの語彙との近さの上限(これより近ければ、もう名前を持っている) */
+const NOTICE_NEW = 0.66;
 
 /**
  * prefixes: 先頭から各時点までを読んだ埋め込み / locals: 各時点の直近のトークンだけの埋め込み
@@ -205,17 +234,14 @@ export function read(
   anchorVecs: Float32Array[],
   refVecs: Float32Array[],
   whole?: Float32Array,
+  vocab: Vocab = { words: [...CONCEPTS], base: anchorVecs.length, boost: [] },
 ): Reading {
   const n = tokens.length;
-  const center = centerer(anchorVecs);
-  const A = anchorVecs.map(center);
+  const { center, A, closeness } = space(anchorVecs, refVecs, vocab);
   if (!n) return { points: [], anchors: [], top: [], lit: 0, imagined: [], drift: [], segments: [] };
   const P = prefixes.map(center);
   const Lc = locals.map(center);
-  const R = refVecs.map(center);
   const sentence = whole ? center(whole) : P[n - 1];
-  const hub = A.map((a) => R.reduce((s, r) => s + dot(r, a), 0) / (R.length || 1));
-  const closeness = (v: Float32Array, j: number) => dot(v, A[j]) - HUB_PENALTY * hub[j];
 
   const scores = A.map((_, j) => closeness(sentence, j));
   const top = scores
@@ -297,7 +323,7 @@ export function read(
   });
   const anchors: Anchor[] = A.map((_, j) => {
     const i = 2 * n + j;
-    return { word: CONCEPTS[j], pos: [x1[i], x2[i]], color: colorAt(i), score: scores[j], dwell: dwell[j], first: first[j] };
+    return { word: vocab.words[j], pos: [x1[i], x2[i]], color: colorAt(i), score: scores[j], dwell: dwell[j], first: first[j], mine: j >= vocab.base };
   });
 
   // 思い浮かべた概念: 長い文章ほど多く挙げる(18 トークンで約 8、128 で約 16、1000 以上で 28)。
@@ -323,6 +349,82 @@ export function read(
   });
 
   return { points, anchors, top, lit, imagined, drift, segments };
+}
+
+/** 語彙を意味の空間に置き、文章(中心化したベクトル)と j 番目の言葉の近さを測る関数を作る */
+function space(anchorVecs: Float32Array[], refVecs: Float32Array[], vocab: Vocab) {
+  const center = centerer(anchorVecs.slice(0, vocab.base));
+  const A = anchorVecs.map(center);
+  const R = refVecs.map(center);
+  const hubOf = (a: Float32Array) => R.reduce((s, r) => s + dot(r, a), 0) / (R.length || 1);
+  const pen = A.map((a, j) => (j < vocab.base ? HUB_PENALTY : MINE_HUB_PENALTY) * hubOf(a));
+  const gain = A.map((_, j) => (j < vocab.base ? 1 : 1 + MINE_BOOST * (vocab.boost[j - vocab.base] ?? 0)));
+  const closeness = (v: Float32Array, j: number) => {
+    const s = dot(v, A[j]) - pen[j];
+    return s > 0 ? s * gain[j] : s;
+  };
+  return { center, A, closeness, hubOf };
+}
+
+/** ベクトル v(中心化する前)に最も近い語彙の言葉と、その近さ(中心化したコサイン類似度) */
+export function nearestWord(v: Float32Array, anchorVecs: Float32Array[], vocab: Vocab): { word: string; sim: number } {
+  const center = centerer(anchorVecs.slice(0, vocab.base));
+  const x = center(v);
+  let best = 0;
+  let bs = -Infinity;
+  anchorVecs.forEach((a, j) => {
+    const s = dot(x, center(a));
+    if (s > bs) {
+      bs = s;
+      best = j;
+    }
+  });
+  return { word: vocab.words[best], sim: bs };
+}
+
+/**
+ * 文章の中の言葉(candidates とそのベクトル)から、文章全体に近いのに、まだ語彙に近い名前の無いものを選ぶ。
+ * 近さは、その言葉を語彙に加えたときと同じ測り方をする。文章の理解の3位の概念の6割以上(少なくとも 0.12)近く、
+ * これまでの語彙のどれとも NOTICE_NEW 未満しか似ていないものを、近い順に最大 4 つ挙げる
+ */
+export function notice(
+  candidates: { word: string; count: number }[],
+  candVecs: Float32Array[],
+  whole: Float32Array,
+  anchorVecs: Float32Array[],
+  refVecs: Float32Array[],
+  vocab: Vocab,
+): Notice[] {
+  if (!candidates.length || !anchorVecs.length) return [];
+  const { center, A, closeness, hubOf } = space(anchorVecs, refVecs, vocab);
+  const x = center(whole);
+  const third = A.map((_, j) => closeness(x, j)).sort((a, b) => b - a)[2] ?? 0;
+  const floor = Math.max(0.12, 0.6 * third);
+  const known = new Set(vocab.words);
+  const rows = candidates
+    .map((c, i) => {
+      const a = center(candVecs[i]);
+      let near = 0;
+      let sim = -Infinity;
+      A.forEach((b, j) => {
+        const s = dot(a, b);
+        if (s > sim) {
+          sim = s;
+          near = j;
+        }
+      });
+      return { ...c, a, score: dot(x, a) - MINE_HUB_PENALTY * hubOf(a), near: vocab.words[near], sim };
+    })
+    .filter((r) => !known.has(r.word) && r.sim < NOTICE_NEW && r.score >= floor)
+    .sort((p, q) => q.score - p.score || q.count - p.count);
+  const out: typeof rows = [];
+  for (const r of rows) {
+    // 同じものの言い換え(「李徴」と「李徴子」、意味のほとんど同じ言葉)は1つだけ挙げる
+    if (out.some((o) => o.word.includes(r.word) || r.word.includes(o.word) || dot(o.a, r.a) > 0.8)) continue;
+    out.push(r);
+    if (out.length === 4) break;
+  }
+  return out.map((r) => ({ word: r.word, near: r.near }));
 }
 
 /** 文字列から決まる 32bit の種(FNV-1a) */

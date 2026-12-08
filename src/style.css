@@ -851,6 +851,7 @@ canvas {
 
 /* セクションの見出しは、右へ伸びる細い線を伴う(lovenf.org の CH 見出しと同じ) */
 .story h2,
+.painter h2,
 .how > summary,
 .about-list dt {
   display: flex;
@@ -863,6 +864,7 @@ canvas {
 }
 
 .story h2::after,
+.painter h2::after,
 .how > summary::after {
   content: '';
   flex: 1;
@@ -954,6 +956,362 @@ canvas {
   font-size: 13px;
 }
 
+/* ---- あなたの画家 ----
+ * 画家に教えた言葉は、絵の中でも文章の中でも燐光の緑(--phosphor)で出す。生まれ持った概念語(白・青)と見分けるための色で、
+ * 印・教えた言葉・「教える」「描き直す」の操作もこの色にそろえる */
+
+.caption .mine,
+.drift .mine,
+.story .mine {
+  color: var(--phosphor);
+}
+
+.notice {
+  margin: 18px 0 0;
+  max-width: 46em;
+  padding: 14px 16px 16px;
+  border: 1px solid rgba(127, 232, 191, 0.28);
+  border-radius: 4px;
+  background: rgba(127, 232, 191, 0.035);
+}
+
+.notice-lede {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.notice-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.notice-list:not(:empty) {
+  margin-top: 10px;
+}
+
+.notice-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  font: inherit;
+  text-align: left;
+  padding: 5px 12px 6px;
+  border: 1px solid rgba(127, 232, 191, 0.45);
+  border-radius: 4px;
+  background: var(--screen);
+  color: var(--phosphor);
+  cursor: pointer;
+}
+
+.nc-word {
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.nc-near {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+
+.notice-chip:hover:not(:disabled) {
+  border-color: var(--phosphor);
+  background: rgba(127, 232, 191, 0.1);
+}
+
+.notice-chip:disabled {
+  cursor: default;
+  border-style: dashed;
+  opacity: 0.65;
+}
+
+.redraw,
+.teach-button {
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--phosphor);
+  background: rgba(127, 232, 191, 0.08);
+  border: 1px solid var(--phosphor);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.redraw {
+  display: block;
+  margin-top: 12px;
+  padding: 8px 18px;
+  font-size: 13px;
+}
+
+.redraw::before {
+  content: '↻ ';
+}
+
+.redraw:hover:not(:disabled),
+.teach-button:hover {
+  color: var(--bg);
+  background: var(--phosphor);
+}
+
+.redraw:disabled {
+  color: var(--faint);
+  background: transparent;
+  border-color: var(--line-strong);
+  cursor: not-allowed;
+}
+
+.painter {
+  margin: 34px 0 0;
+  max-width: 46em;
+}
+
+.painter h2 {
+  margin: 0 0 14px;
+}
+
+.painter-id {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+}
+
+.painter-seal {
+  flex: none;
+  width: 60px;
+  height: 60px;
+}
+
+.seal {
+  display: block;
+}
+
+.seal-frame {
+  fill: rgba(127, 232, 191, 0.05);
+  stroke: var(--phosphor);
+  stroke-width: 0.3;
+  stroke-opacity: 0.8;
+}
+
+.seal-cells {
+  fill: var(--phosphor);
+}
+
+/* まだ言葉を教えていない画家には、印の場所だけを点線で示す */
+.painter-seal.blank .seal-frame {
+  fill: none;
+  stroke-dasharray: 0.7 0.6;
+  stroke-opacity: 0.45;
+}
+
+.painter-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 20px;
+  margin: 0;
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+
+.stat b {
+  margin-left: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.stat:nth-child(2) b {
+  color: var(--phosphor);
+}
+
+.painter-lede {
+  margin: 6px 0 0;
+  line-height: 1.9;
+  color: var(--dim);
+}
+
+.teach {
+  margin-top: 24px;
+}
+
+.teach-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.teach-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--screen);
+  color: var(--ink);
+  caret-color: var(--phosphor);
+  font-family: var(--sans);
+  font-size: 16px;
+}
+
+.teach-row input::placeholder {
+  color: var(--faint);
+}
+
+.teach-row input:focus-visible {
+  outline: none;
+  border-color: var(--phosphor);
+  box-shadow: 0 0 0 1px var(--phosphor), 0 0 24px -8px rgba(127, 232, 191, 0.5);
+}
+
+.teach-button {
+  flex: none;
+  padding: 0 20px;
+  font-size: 14px;
+}
+
+.teach-msg {
+  margin: 8px 0 0;
+  min-height: 1.8em;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.taught {
+  margin-top: 14px;
+}
+
+.taught-count {
+  margin-left: 12px;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+
+.taught-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.word {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 3px 2px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--bezel);
+}
+
+.word-name {
+  font-family: var(--sans);
+  font-size: 14px;
+  color: var(--phosphor);
+}
+
+/* 馴染みの目盛り: 絵に現れるほど、低い棒から順に灯る */
+.word-meter {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 10px;
+}
+
+.word-meter i {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+
+.word-meter i:nth-child(1) { height: 4px; }
+.word-meter i:nth-child(2) { height: 6px; }
+.word-meter i:nth-child(3) { height: 8px; }
+.word-meter i:nth-child(4) { height: 10px; }
+
+.word-meter[data-level='1'] i:nth-child(-n + 1),
+.word-meter[data-level='2'] i:nth-child(-n + 2),
+.word-meter[data-level='3'] i:nth-child(-n + 3),
+.word-meter[data-level='4'] i {
+  background: var(--phosphor);
+}
+
+.word-remove {
+  width: 24px;
+  height: 24px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.word-remove:hover {
+  color: var(--ink);
+  background: var(--line);
+}
+
+.taught-empty {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.9;
+  color: var(--faint);
+}
+
+.carry {
+  margin-top: 18px;
+}
+
+.carry > summary {
+  font-size: 12.5px;
+  color: var(--dim);
+  cursor: pointer;
+  list-style: none;
+}
+
+.carry > summary::-webkit-details-marker {
+  display: none;
+}
+
+.carry > summary::before {
+  content: '▸ ';
+  color: var(--phosphor);
+}
+
+.carry[open] > summary::before {
+  content: '▾ ';
+}
+
+.carry-body p {
+  margin: 8px 0 10px;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.carry-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.carry .tool {
+  padding: 5px 12px;
+  font-size: 12px;
+}
+
+.carry .tool.forget:hover {
+  color: #ff9b8f;
+  border-color: #ff9b8f;
+}
+
 @media (max-width: 640px) {
   .head {
     padding-top: 16px;
@@ -991,6 +1349,17 @@ canvas {
   .guide th,
   .guide td {
     padding-right: 8px;
+  }
+  .painter-id {
+    gap: 14px;
+  }
+  .painter-seal {
+    width: 48px;
+    height: 48px;
+  }
+  .painter-seal .seal {
+    width: 48px;
+    height: 48px;
   }
 }
 
@@ -1044,6 +1413,20 @@ canvas {
   margin: 10px 0 0;
   color: var(--dim);
   line-height: 1.95;
+}
+
+.grow-points {
+  margin: 10px 0 0;
+  padding-left: 1.2em;
+}
+
+.grow-points li + li {
+  margin-top: 6px;
+}
+
+.grow-points strong {
+  font-weight: 600;
+  color: var(--phosphor);
 }
 
 /* lovenf.org への案内: スコープの縁の中で、理解の軌跡のような線の先に灯りをともす */
