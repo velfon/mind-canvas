@@ -182,8 +182,64 @@ async function paint(taught: Taught[], redraw: boolean) {
 
 const ids = (t: Tensor) => Array.from(t.data as BigInt64Array, Number);
 
+// Transformers.js のトークナイザは、文章のトークンを一度に配列へ広げて集める(push(...tokens))ので、
+// 長い文章(この Worker では約18万字、10万トークンほど)で「Maximum call stack size exceeded」になる。
+// そこで文章を PIECE 字ずつに区切ってトークンに分け、つなげる。
+const PIECE = 20000;
+
+/**
+ * 文章を PIECE 字以下の区間 [start, end) に区切る。続けて分けたときと同じトークンになりやすい所で切る:
+ * 行の途中の「。」の直後(次が空白でない所)、無ければ空白の手前(英語など)、それも無ければ PIECE 字ちょうど
+ */
+function pieces(text: string): [number, number][] {
+  const out: [number, number][] = [];
+  let at = 0;
+  const back = (end: number, ok: (i: number) => boolean) => {
+    for (let i = end; i > at + PIECE / 2; i--) if (ok(i)) return i;
+    return -1;
+  };
+  while (text.length - at > PIECE) {
+    const end = at + PIECE;
+    let cut = back(end, (i) => text[i - 1] === '。' && !/\s/.test(text[i]));
+    if (cut < 0) cut = back(end, (i) => /\s/.test(text[i]));
+    if (cut < 0) cut = end;
+    out.push([at, cut]);
+    at = cut;
+  }
+  out.push([at, text.length]);
+  return out;
+}
+
+/**
+ * 文章をトークンに分ける(先頭から limit 個まで)。2つ目からの区間は、トークナイザが区間の頭に語の区切りの印(▁)を
+ * 付けてしまうので、直前の1文字を前に付けて分け、その1文字の分のトークンを捨てる。こうすると、区切りの後ろも
+ * 続けて分けたときと同じトークンになる(坊っちゃんの全文・空白を除いた全文・英語の文章で確かめた)
+ */
+function tokenize(text: string, limit = Infinity): string[] {
+  const out: string[] = [];
+  for (const [start, end] of pieces(text)) {
+    let tokens: string[];
+    let skip = 0;
+    if (start === 0) tokens = tokenizer!.tokenize(text.slice(start, end));
+    else {
+      const lead = text[start - 1];
+      tokens = tokenizer!.tokenize(lead + text.slice(start, end));
+      let seen = '';
+      while (skip < tokens.length && seen.length < lead.length) seen += tokens[skip++].replace(/▁/g, '');
+      // 前に付けた1文字が後ろの文字とつながって1つのトークンになったときは、付けずに分ける
+      if (seen !== lead) {
+        tokens = tokenizer!.tokenize(text.slice(start, end));
+        skip = tokens[0] === '▁' ? 1 : 0;
+      }
+    }
+    for (let k = skip; k < tokens.length && out.length < limit; k++) out.push(tokens[k]);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 function textIds(text: string, limit = MODEL_MAX): { tokens: string[]; ids: number[] } {
-  const tokens = tokenizer!.tokenize(text).slice(0, limit);
+  const tokens = tokenize(text, limit);
   // 語彙に無い文字(「𠮷」「彁」などの珍しい漢字)は番号が undefined になるので、
   // トークナイザの通常の変換と同じく「不明な文字」(<unk>)の番号にする
   const unk = tokenizer!.unk_token_id ?? 3;
@@ -258,7 +314,7 @@ let job = 0;
 async function analyze(text: string, maxTokens: number, taught: Taught[]) {
   const mine = ++job;
   const limit = Math.round(Math.min(LIMIT_MAX, Math.max(LIMIT_MIN, maxTokens)));
-  const all = tokenizer!.tokenize(text).length;
+  const all = tokenize(text).length;
   const { tokens, ids: body } = textIds(text, limit);
   // 「▁」だけのトークン(語の区切り)は見た目に何も無いので、次のトークンと一緒に読んだことにする
   const steps: { token: string; end: number }[] = [];
@@ -326,7 +382,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   if (m.type === 'cancel') job++;
   else if (m.type === 'count') {
-    if (tokenizer) post({ type: 'count', text: m.text, tokens: tokenizer.tokenize(m.text).length });
+    if (tokenizer) post({ type: 'count', text: m.text, tokens: tokenize(m.text).length });
   } else queue = queue.then(() => handle(m));
 };
 
